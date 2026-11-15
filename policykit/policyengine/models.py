@@ -751,7 +751,6 @@ class BaseAction(PolymorphicModel):
 
         return False
 
-
 class GovernableAction(BaseAction, PolymorphicModel):
     """
     Governable action that can be executed and reverted. Constitution actions are governable.
@@ -835,7 +834,6 @@ class GovernableAction(BaseAction, PolymorphicModel):
             self.community._execute_platform_action(self)
             self.community_revert = False
 
-
 class TriggerAction(BaseAction, PolymorphicModel):
     """Trigger Action"""
     kind = PolicyActionKind.TRIGGER
@@ -845,7 +843,6 @@ class TriggerAction(BaseAction, PolymorphicModel):
 
     def evaluate(self):
         return engine.evaluate_action(self)
-
 
 class ExecutedActionTriggerAction(TriggerAction):
     """Represents a GovernableAction that has passed"""
@@ -1028,6 +1025,7 @@ class BasePolicy(PolymorphicModel):
         (CONSTITUTION, 'constitution'),
         (TRIGGER, 'trigger')
     ]
+    # I am wondering whether these policy kinds should move into the old policy class as opposed to here, as i feel our new bot script policy will not have such distinction, especially the trigger one, it is merely defiend by its implementation-level details, whereas the platform versus constitution is still relevant on a high level.
 
     kind = models.CharField(choices=POLICY_KIND, max_length=30)
     """Kind of policy (platform, constitution, or trigger)."""
@@ -1037,6 +1035,7 @@ class BasePolicy(PolymorphicModel):
 
     action_types = models.ManyToManyField(ActionType, related_name='policy_set')
     """The action types that this policy applies to."""
+    # similarly, i am not sure whether this is still valid, i feel that our bot script policy will have more trigger points whereas the old policy often just has one or two action types that it applies to. i feel that this is more of a legacy design decision that we should not carry over to the new policy design.
 
     name = models.CharField(max_length=100)
     """The name of the policy."""
@@ -1054,12 +1053,14 @@ class BasePolicy(PolymorphicModel):
     objects = PolymorphicManager()
     platform_policies = PlatformPolicyManager()
     constitution_policies = ConstitutionPolicyManager()
+    # what does these managers class do though?
 
     def __str__(self):
         return f"{self.kind.capitalize()} Policy: {self.name}"
 
 
 class Policy(BasePolicy, PolymorphicModel):
+    # if all these maintaining legacy codes is too complex, i will just completely get rid of these old policy classes and just have the new bot script policy class.
     """
     Policy defined by the legacy 5-stage filter/initialize/check/notify/
     success/fail code blocks (the no-code builder).
@@ -1172,10 +1173,11 @@ class GeneratedPolicy(BasePolicy, PolymorphicModel):
     the single setup() run. Persisted rather than rebuilt by re-running
     setup() on each event, so setup()'s own side effects (API calls, store
     writes) happen once at install and not on every incoming action."""
+    # you probably need to explain to me what are this handler_registery does and the initialized one do.
 
     # Managers
     objects = PolymorphicManager()
-
+    # not sure what this manager does.
     def __str__(self):
         return f"Generated Policy: {self.name}"
 
@@ -1232,7 +1234,6 @@ class ScheduledCallback(models.Model):
 
     def __str__(self):
         return f"ScheduledCallback({self.policy_id}, {self.function_name}, {self.run_at})"
-
 
 class UserVote(models.Model):
     """UserVote"""
@@ -1316,6 +1317,7 @@ class GovernableActionForm(ModelForm):
         super(GovernableActionForm, self).__init__(*args, **kwargs)
         self.label_suffix = ''
 
+# we can just remove all the following actions from custom action to policy template as i feel that they are no releavnt to the new design.
 class CustomAction(models.Model):
 
     JSON_FIELDS = ["filter"]

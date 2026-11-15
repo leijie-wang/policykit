@@ -24,3 +24,7 @@ dist-ssr
 *.sw?
 assets/
 .yarn
+
+# Source-controlled branding belongs to the standalone frontend.
+!src/assets/
+!src/assets/policykit-logo.svg

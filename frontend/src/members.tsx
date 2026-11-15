@@ -1,3 +1,4 @@
+import { Page, PageHeading, Panel } from "./components/ui/layout";
 import { RoleManager } from "./pages/Community";
 import { useMemo } from "react";
 
@@ -56,16 +57,20 @@ export function MembersTable() {
           <th className="text-left">Roles</th>
         </tr>
         {/* Sort by number of roles */}
-        {data.members.toSorted
-          ((a, b) => (userToRoles.get(b.id) || []).length - (userToRoles.get(a.id) || []).length
-        ).map((member) => (
-          <tr key={member.id}>
-            <td>
-              <span className="text-grey-dark">{member.name}</span>
-            </td>
-            <td>{(userToRoles.get(member.id) || []).join(", ")}</td>
-          </tr>
-        ))}
+        {data.members
+          .toSorted(
+            (a, b) =>
+              (userToRoles.get(b.id) || []).length -
+              (userToRoles.get(a.id) || []).length,
+          )
+          .map((member) => (
+            <tr key={member.id}>
+              <td>
+                <span className="text-grey-dark">{member.name}</span>
+              </td>
+              <td>{(userToRoles.get(member.id) || []).join(", ")}</td>
+            </tr>
+          ))}
       </tbody>
     </table>
   );
@@ -73,14 +78,18 @@ export function MembersTable() {
 
 export function Members() {
   return (
-    <>
-      <div className="lg:sticky lg:top-0 lg:z-30 flex gap-2 bg-white py-6 px-6 lg:py-8 lg:px-8 border-b border-background-focus justify-between">
-        <h1 className="inline h3">Members</h1>
-      </div>
-      <div className="lg:p-6 relative">
-        <MembersTable />
-        <RoleManager />
-      </div>
-    </>
+    <Page>
+      <PageHeading
+        title="Members"
+        eyebrow="YOUR COMMUNITY"
+        description="People, roles, and permissions in your community."
+      />
+      <Panel>
+        <div className="table-scroll">
+          <MembersTable />
+        </div>
+      </Panel>
+      <RoleManager />
+    </Page>
   );
 }

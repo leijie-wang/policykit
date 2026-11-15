@@ -1,4 +1,4 @@
-import React from 'react';
+import React from "react";
 import {
   FieldErrorProps,
   InputProps,
@@ -15,10 +15,10 @@ import {
   TextAreaProps as RACTextAreaProps,
   Text as RACText,
   composeRenderProps,
-} from 'react-aria-components';
-import { twMerge } from 'tailwind-merge';
-import { DisplayLevel, displayLevels, inputField } from './utils';
-import { Text } from './text';
+} from "react-aria-components";
+import { twMerge } from "tailwind-merge";
+import { DisplayLevel, displayLevels, inputField } from "./utils";
+import { Text } from "./text";
 
 // https://react-spectrum.adobe.com/react-aria/Group.html#advanced-customization
 export function LabeledGroup({
@@ -31,11 +31,11 @@ export function LabeledGroup({
   const labelId = React.useId();
 
   return (
-    <LabelContext.Provider value={{ id: labelId, elementType: 'span' }}>
-      <GroupContext.Provider value={{ 'aria-labelledby': labelId }}>
+    <LabelContext.Provider value={{ id: labelId, elementType: "span" }}>
+      <GroupContext.Provider value={{ "aria-labelledby": labelId }}>
         <div
           className={twMerge(
-            ['[&>[data-ui=label]:first-of-type:not([class*=mb])]:mb-2'],
+            ["[&>[data-ui=label]:first-of-type:not([class*=mb])]:mb-2"],
             className,
           )}
         >
@@ -48,13 +48,13 @@ export function LabeledGroup({
 
 export function Label({
   requiredHint,
-  hint,
+  hint = requiredHint ? "required" : undefined,
   displayLevel = 3,
   children,
   ...props
 }: LabelProps & {
   requiredHint?: boolean;
-  hint?: 'required' | 'optional';
+  hint?: "required" | "optional";
   displayLevel?: DisplayLevel;
 }) {
   return (
@@ -62,16 +62,16 @@ export function Label({
       {...props}
       data-ui="label"
       className={twMerge(
-        'inline-block min-w-max text-pretty',
-        'group-disabled:opacity-50',
+        "inline-block min-w-max text-pretty",
+        "group-disabled:opacity-50",
         displayLevels[displayLevel],
-        hint === 'required' &&
+        hint === "required" &&
           "after:ms-0.5 after:text-red-600 after:content-['*']",
         props.className,
       )}
     >
       {children}
-      {hint === 'optional' && (
+      {hint === "optional" && (
         <span className="text-muted ps-0.5 font-normal ms-auto">Optional</span>
       )}
     </RACLabel>
@@ -79,7 +79,7 @@ export function Label({
 }
 
 export const DescriptionContext = React.createContext<{
-  'aria-describedby'?: string;
+  "aria-describedby"?: string;
 } | null>(null);
 
 export function DescriptionProvider({
@@ -99,7 +99,7 @@ export function DescriptionProvider({
   return (
     <DescriptionContext.Provider
       value={{
-        'aria-describedby': descriptionRendered ? descriptionId : undefined,
+        "aria-describedby": descriptionRendered ? descriptionId : undefined,
       }}
     >
       {children}
@@ -114,14 +114,14 @@ export function DescriptionProvider({
  */
 export function Description({ className, ...props }: TextProps) {
   const describedby =
-    React.useContext(DescriptionContext)?.['aria-describedby'];
+    React.useContext(DescriptionContext)?.["aria-describedby"];
 
   return describedby ? (
     <Text
       {...props}
       id={describedby}
       data-ui="description"
-      className={twMerge('block group-disabled:opacity-50', className)}
+      className={twMerge("block group-disabled:opacity-50", className)}
     />
   ) : (
     <RACText
@@ -129,8 +129,8 @@ export function Description({ className, ...props }: TextProps) {
       data-ui="description"
       slot="description"
       className={twMerge(
-        'text-muted block text-base/6 text-pretty sm:text-sm/6',
-        'group-disabled:opacity-50',
+        "text-muted block text-base/6 text-pretty sm:text-sm/6",
+        "group-disabled:opacity-50",
         className,
       )}
     />
@@ -155,7 +155,7 @@ export function FieldError(props: FieldErrorProps) {
       {...props}
       data-ui="errorMessage"
       className={composeRenderProps(props.className, (className) =>
-        twMerge('block text-base/6 text-red-600 sm:text-sm/6', className),
+        twMerge("block text-base/6 text-red-600 sm:text-sm/6", className),
       )}
     />
   );
@@ -167,22 +167,13 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
       <RACInput
         {...props}
         ref={ref}
-        className={composeRenderProps(
-          props.className,
-          (className, renderProps) => {
-            return twMerge(
-              'border-input w-full rounded-md border shadow-xs outline-hidden',
-              'px-3 py-[calc(--spacing(2.5)-1px)] sm:py-[calc(--spacing(1.5)-1px)]',
-              'placeholder:text-muted text-base/6 sm:text-sm/6',
-              'dark:shadow-none [&[readonly]]:bg-zinc-800/5 dark:[&[readonly]]:bg-white/10',
-              renderProps.isDisabled && 'opacity-50',
-              renderProps.isInvalid && 'border-red-600',
-              renderProps.isFocused
-                ? 'border-ring ring-ring ring-1'
-                : '[&[readonly]]:border-transparent',
-              className,
-            );
-          },
+        className={composeRenderProps(props.className, (className, state) =>
+          twMerge(
+            "ui-field",
+            state.isInvalid && "is-invalid",
+            state.isFocused && "is-focused",
+            className,
+          ),
         )}
       />
     );
@@ -193,16 +184,11 @@ export function TextArea(props: RACTextAreaProps) {
   return (
     <RACTextArea
       {...props}
-      className={composeRenderProps(props.className, (className, renderProps) =>
+      className={composeRenderProps(props.className, (className, state) =>
         twMerge(
-          'border-input w-full rounded-md border px-3 py-1 shadow-xs outline-hidden',
-          'placeholder:text-muted text-base/6 sm:text-sm/6',
-          '[&[readonly]]:bg-zinc-800/5 dark:[&[readonly]]:bg-white/10',
-          renderProps.isDisabled && 'opacity-50',
-          renderProps.isInvalid && 'border-red-600',
-          renderProps.isFocused
-            ? 'border-ring ring-ring ring-1'
-            : '[&[readonly]]:border-transparent',
+          "ui-field",
+          state.isInvalid && "is-invalid",
+          state.isFocused && "is-focused",
           className,
         ),
       )}

@@ -1,9 +1,19 @@
+import { Tabs } from "../components/ui/tabs";
+import { TextArea } from "../react-aria-components-tailwind-starter/field";
+import {
+  Page,
+  Badge,
+  Panel,
+  SelectField,
+  PageHeading,
+  Notice,
+} from "../components/ui/layout";
+import { Button } from "../react-aria-components-tailwind-starter/button";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { queryClient } from "../query";
 import { useSession } from "../session";
-
 type Example = {
   id: string;
   name: string;
@@ -11,14 +21,21 @@ type Example = {
   script: string;
   scenarios: unknown[];
 };
-type Stage = { status: string; output?: unknown; error?: string };
+type Stage = {
+  status: string;
+  output?: unknown;
+  error?: string;
+};
 type Run = {
   id: string;
   mode: string;
   policy_text: string;
   status: string;
   created_at: string;
-  result: { error?: string; stages?: Record<string, Stage> };
+  result: {
+    error?: string;
+    stages?: Record<string, Stage>;
+  };
 };
 const stageLabels: Record<string, string> = {
   headers: "Plan",
@@ -28,7 +45,6 @@ const stageLabels: Record<string, string> = {
   revise: "Revise",
   report: "Report",
 };
-
 export function Workbench() {
   const session = useSession().data;
   const [draft, setDraft] = useState<Example | null>(null);
@@ -43,9 +59,10 @@ export function Workbench() {
   const health = useQuery({
     queryKey: ["agent-health"],
     queryFn: () =>
-      api<{ live_generation: boolean; source_available: boolean }>(
-        "/api/app/agent/health",
-      ),
+      api<{
+        live_generation: boolean;
+        source_available: boolean;
+      }>("/api/app/agent/health"),
     retry: false,
   });
   const history = useQuery({
@@ -100,23 +117,31 @@ export function Workbench() {
     submit.isPending || ["queued", "running"].includes(run.data?.status || "");
   const stage = run.data?.result.stages?.[selectedStage];
   return (
-    <div className="workspace-page">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">EXPLORE BEFORE YOU INSTALL</p>
-          <h1>Policy workbench</h1>
-          <p>
+    <Page>
+      <PageHeading
+        title={<>Policy workbench</>}
+        description={
+          <>
             Describe a rule, inspect its script, and try it against community
             scenarios.
-          </p>
-        </div>
-        <span className="status-chip">Sandbox</span>
-      </div>
+          </>
+        }
+        eyebrow={
+          <>
+            <p className="eyebrow">EXPLORE BEFORE YOU INSTALL</p>
+          </>
+        }
+        actions={
+          <>
+            <Badge>Sandbox</Badge>
+          </>
+        }
+      />
       <div className="workbench-grid">
-        <section className="panel workbench-editor">
+        <Panel className="workbench-editor">
           <div className="panel-title">
             <h2>Your policy</h2>
-            <select
+            <SelectField
               aria-label="Sample policy"
               value={value?.id || ""}
               onChange={(e) => {
@@ -134,7 +159,7 @@ export function Workbench() {
                   {example.name}
                 </option>
               ))}
-            </select>
+            </SelectField>
           </div>
           <form
             onSubmit={(event) => {
@@ -143,7 +168,7 @@ export function Workbench() {
             }}
           >
             <label htmlFor="policy-description">What should happen?</label>
-            <textarea
+            <TextArea
               id="policy-description"
               rows={3}
               value={value?.policy_text || ""}
@@ -179,7 +204,7 @@ export function Workbench() {
             {mode === "supplied" && (
               <>
                 <label htmlFor="policy-script">Python script</label>
-                <textarea
+                <TextArea
                   className="code-editor"
                   spellCheck={false}
                   id="policy-script"
@@ -193,7 +218,7 @@ export function Workbench() {
                   <label htmlFor="policy-scenarios" className="muted">
                     Scenario JSON
                   </label>
-                  <textarea
+                  <TextArea
                     className="code-editor"
                     spellCheck={false}
                     id="policy-scenarios"
@@ -204,38 +229,39 @@ export function Workbench() {
                 </details>
               </>
             )}
-            <button
-              className="primary-button"
-              disabled={
+            <Button
+              isDisabled={
                 busy ||
                 !value ||
                 !session?.user?.is_admin ||
                 !health.data?.source_available
               }
+              type="submit"
+              variant="solid"
             >
               {busy
                 ? "Running pipeline…"
                 : mode === "generate"
                   ? "Generate and test"
                   : "Run scenarios"}
-            </button>
+            </Button>
             {(submit.error || examples.error || health.error) && (
-              <p className="notice error" role="alert">
+              <Notice role="alert" tone="error">
                 {(submit.error || examples.error || health.error)?.message}
-              </p>
+              </Notice>
             )}
           </form>
-        </section>
+        </Panel>
         <div className="panel-stack">
-          <section className="panel results-panel">
+          <Panel className="results-panel">
             <div className="panel-title">
               <h2>Results</h2>
               {run.data && (
-                <span
+                <Badge
                   className={`status-chip ${run.data.status === "failed" ? "failed" : ""}`}
                 >
                   {run.data.status}
-                </span>
+                </Badge>
               )}
             </div>
             {!selectedRun && (
@@ -249,71 +275,71 @@ export function Workbench() {
               </div>
             )}
             {busy && (
-              <p role="status" className="notice">
+              <Notice role="status" tone="info">
                 The coding agent is running the pipeline. Results will appear
                 here.
-              </p>
+              </Notice>
             )}
             {run.error && (
-              <p role="alert" className="notice error">
+              <Notice role="alert" tone="error">
                 {run.error.message}
-              </p>
+              </Notice>
             )}
             {run.data?.result.error && (
-              <p role="alert" className="notice error">
+              <Notice role="alert" tone="error">
                 {run.data.result.error}
-              </p>
+              </Notice>
             )}
             {run.data?.result.stages && (
               <>
-                <div
-                  className="stage-tabs"
-                  role="tablist"
-                  aria-label="Pipeline stages"
+                <Tabs
+                  label="Pipeline stages"
+                  selectedKey={selectedStage}
+                  onSelectionChange={setSelectedStage}
+                  items={Object.entries(stageLabels).map(([id, label]) => ({
+                    id,
+                    label,
+                    detail: run.data?.result.stages?.[id]?.status,
+                  }))}
                 >
-                  {Object.entries(stageLabels).map(([key, label]) => (
-                    <button
-                      key={key}
-                      role="tab"
-                      aria-selected={selectedStage === key}
-                      onClick={() => setSelectedStage(key)}
-                    >
-                      {label}
-                      <small>{run.data?.result.stages?.[key]?.status}</small>
-                    </button>
-                  ))}
-                </div>
-                <div className="stage-output" role="tabpanel">
-                  <h3>{stageLabels[selectedStage]}</h3>
-                  {stage?.error && (
-                    <p className="notice error">{stage.error}</p>
-                  )}
-                  {selectedStage === "report" &&
-                  stage?.output &&
-                  typeof stage.output === "object" ? (
-                    <p className="report-summary">
-                      {String((stage.output as { summary: string }).summary)}
-                    </p>
-                  ) : (
-                    <pre className="json-view">
-                      {typeof stage?.output === "string"
-                        ? stage.output
-                        : JSON.stringify(
-                            stage?.output ?? "No output for this stage.",
-                            null,
-                            2,
-                          )}
-                    </pre>
-                  )}
-                </div>
+                  <div className="stage-output">
+                    <h3>{stageLabels[selectedStage]}</h3>
+                    {stage?.error && (
+                      <Notice tone="error">{stage.error}</Notice>
+                    )}
+                    {selectedStage === "report" &&
+                    stage?.output &&
+                    typeof stage.output === "object" ? (
+                      <p className="report-summary">
+                        {String(
+                          (
+                            stage.output as {
+                              summary: string;
+                            }
+                          ).summary,
+                        )}
+                      </p>
+                    ) : (
+                      <pre className="json-view">
+                        {typeof stage?.output === "string"
+                          ? stage.output
+                          : JSON.stringify(
+                              stage?.output ?? "No output for this stage.",
+                              null,
+                              2,
+                            )}
+                      </pre>
+                    )}
+                  </div>
+                </Tabs>
                 <p className="muted contract-note">
                   These results use Brian’s sandbox runtime. Installing a policy
                   requires checking it against PolicyKit’s runtime.
                 </p>
               </>
             )}
-          </section>
-          <section className="panel">
+          </Panel>
+          <Panel>
             <h2>Recent runs</h2>
             {history.data?.length === 0 && (
               <p className="muted">Your community’s runs will appear here.</p>
@@ -321,10 +347,12 @@ export function Workbench() {
             {history.error && <p role="alert">{history.error.message}</p>}
             <div className="run-list">
               {history.data?.map((item) => (
-                <button
+                <Button
                   className={item.id === selectedRun ? "selected" : ""}
                   key={item.id}
-                  onClick={() => setSelectedRun(item.id)}
+                  onPress={() => setSelectedRun(item.id)}
+                  type="button"
+                  variant="unstyle"
                 >
                   <span>{item.policy_text}</span>
                   <small>
@@ -333,12 +361,12 @@ export function Workbench() {
                       : item.status}{" "}
                     · {new Date(item.created_at).toLocaleString()}
                   </small>
-                </button>
+                </Button>
               ))}
             </div>
-          </section>
+          </Panel>
         </div>
       </div>
-    </div>
+    </Page>
   );
 }

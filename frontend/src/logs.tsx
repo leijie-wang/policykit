@@ -1,3 +1,4 @@
+import { Page, PageHeading, Panel } from "./components/ui/layout";
 
 import { useData } from "./query";
 
@@ -26,10 +27,10 @@ const LOG_LEVELS: Record<number, string> = {
 const LOG_LEVEL_COLORS: Record<number, string> = {
   0: "text-grey-dark",
   10: "text-grey-dark",
-  20: "text-blue-500",
-  30: "text-yellow-600",
-  40: "text-red-600",
-  50: "text-red-800",
+  20: "text-primary-dark",
+  30: "text-warning-dark",
+  40: "text-error-dark",
+  50: "text-error-dark",
 };
 
 function formatDateTime(dateStr: string): string {
@@ -62,11 +63,16 @@ export function LogsTable() {
         </thead>
         <tbody>
           {data.logs.map((log) => (
-            <tr key={log.id} className="border-b border-background-focus hover:bg-background-popup/20">
+            <tr
+              key={log.id}
+              className="border-b border-background-focus hover:bg-background-popup/20"
+            >
               <td className="p-4 text-grey-dark">
                 {formatDateTime(log.create_datetime)}
               </td>
-              <td className={`p-4 ${LOG_LEVEL_COLORS[log.level] || "text-grey-dark"}`}>
+              <td
+                className={`p-4 ${LOG_LEVEL_COLORS[log.level] || "text-grey-dark"}`}
+              >
                 {LOG_LEVELS[log.level] || log.level}
               </td>
               <td className="p-4 text-grey-dark">{log.action || "-"}</td>
@@ -89,13 +95,15 @@ export function LogsTable() {
 
 export function Logs() {
   return (
-    <>
-      <div className="lg:sticky lg:top-0 lg:z-30 flex gap-2 bg-white py-6 px-6 lg:py-8 lg:px-8 border-b border-background-focus justify-between">
-        <h1 className="inline h3">Logs</h1>
-      </div>
-      <div className="lg:p-6 relative">
+    <Page>
+      <PageHeading
+        title="Logs"
+        eyebrow="COMMUNITY ACTIVITY"
+        description="Events and messages from your community’s policies."
+      />
+      <Panel>
         <LogsTable />
-      </div>
-    </>
+      </Panel>
+    </Page>
   );
 }

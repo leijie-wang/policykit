@@ -1,0 +1,191 @@
+/* Layout utilities (for example, the modal close position) may override this. */
+@layer components {
+  .ui-button {
+    position: relative;
+  }
+}
+
+/* All action buttons, including links via Button asChild, share these rules. */
+.ui-button {
+  --btn-bg: var(--pk-brand);
+  --btn-color: var(--pk-on-brand);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pk-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--pk-radius-control);
+  padding: 10px 16px;
+  min-height: 42px;
+  font: 600 13px/1.5 var(--pk-font-body);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+.ui-button--solid {
+  background: var(--btn-bg);
+  color: var(--btn-color);
+}
+.ui-button--solid:hover:not(:disabled) {
+  --btn-bg: var(--pk-brand-hover);
+}
+.ui-button--outline {
+  background: var(--pk-surface);
+  color: var(--pk-brand);
+  border-color: var(--pk-border-strong);
+}
+.ui-button--outline:hover:not(:disabled),
+.ui-button--plain:hover:not(:disabled) {
+  background: var(--pk-brand-soft);
+  border-color: var(--pk-brand-border);
+}
+.ui-button--plain,
+.ui-button--link {
+  color: var(--pk-brand);
+  background: transparent;
+}
+.ui-button--link {
+  padding: 0;
+  min-height: auto;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ui-button--red {
+  --btn-bg: var(--pk-danger);
+}
+.ui-button--green {
+  --btn-bg: var(--pk-success);
+}
+.ui-button--solid.ui-button--red:hover:not(:disabled) {
+  --btn-bg: var(--pk-danger);
+  filter: brightness(0.9);
+}
+.ui-button--solid.ui-button--green:hover:not(:disabled) {
+  --btn-bg: var(--pk-success);
+  filter: brightness(0.9);
+}
+.ui-button--outline.ui-button--red,
+.ui-button--plain.ui-button--red,
+.ui-button--link.ui-button--red {
+  color: var(--pk-danger);
+}
+.ui-button--sm {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.ui-button--lg {
+  min-height: 46px;
+  padding: 12px 20px;
+}
+.ui-button--icon {
+  padding: 8px;
+  width: 38px;
+  min-height: 38px;
+}
+.ui-button--unstyle {
+  padding: 0;
+  min-height: auto;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  white-space: normal;
+}
+.ui-button:disabled,
+.ui-button[data-disabled],
+.ui-button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.ui-button:focus-visible,
+.ui-button[data-focus-visible] {
+  outline: 2px solid var(--pk-brand);
+  outline-offset: 3px;
+}
+.ui-button.is-pending {
+  color: transparent;
+}
+.ui-button [data-ui="icon"] {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.ui-button.is-pending [data-ui="icon"] {
+  color: var(--pk-on-brand);
+}
+
+/* Shared controls: React Aria Input/TextArea and native SelectField. */
+.ui-field {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--pk-border-strong);
+  border-radius: var(--pk-radius-control);
+  padding: 10px 12px;
+  background: var(--pk-surface);
+  color: var(--pk-text);
+  font: 13px/1.7 var(--pk-font-body);
+}
+.ui-field::placeholder {
+  color: var(--pk-text-subtle);
+}
+.ui-field:focus,
+.ui-field.is-focused {
+  outline: 2px solid var(--pk-brand-border);
+  outline-offset: 1px;
+  border-color: var(--pk-brand);
+}
+.ui-field:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.ui-field.is-invalid {
+  border-color: var(--pk-danger);
+}
+textarea.ui-field {
+  resize: vertical;
+}
+.ui-field.code-editor {
+  font-family: var(--pk-font-code);
+  background: var(--pk-surface-subtle);
+}
+
+.ui-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--pk-border);
+  margin-bottom: 24px;
+  overflow-x: auto;
+}
+.ui-tab {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 14px;
+  border-bottom: 2px solid transparent;
+  color: var(--pk-text-muted);
+  outline-offset: -3px;
+  cursor: pointer;
+}
+.ui-tab[data-selected] {
+  color: var(--pk-brand);
+  border-bottom-color: var(--pk-brand);
+}
+.ui-tab[data-hovered] {
+  background: var(--pk-brand-soft);
+}
+.ui-tab[data-focus-visible] {
+  outline: 2px solid var(--pk-brand);
+}
+.ui-tab small {
+  font-size: 10px;
+}
+.ui-tab-panel:focus-visible {
+  outline: 2px solid var(--pk-brand-border);
+}

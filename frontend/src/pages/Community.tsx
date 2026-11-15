@@ -1,3 +1,17 @@
+import {
+  Input,
+  TextArea,
+} from "../react-aria-components-tailwind-starter/field";
+import {
+  Panel,
+  SelectField,
+  Badge,
+  Page,
+  Notice,
+  PageHeading,
+  AuthPage,
+} from "../components/ui/layout";
+import { Button } from "../react-aria-components-tailwind-starter/button";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -9,7 +23,6 @@ import {
 import { api } from "../api";
 import { queryClient } from "../query";
 import { useSession } from "../session";
-
 type Role = {
   id: number;
   name: string;
@@ -17,8 +30,13 @@ type Role = {
   is_base_role: boolean;
   permissions: number[];
 };
-type RolesData = { roles: Role[]; permissions: { id: number; name: string }[] };
-
+type RolesData = {
+  roles: Role[];
+  permissions: {
+    id: number;
+    name: string;
+  }[];
+};
 export function RoleManager() {
   const roles = useQuery({
     queryKey: ["roles"],
@@ -27,7 +45,12 @@ export function RoleManager() {
   const members = useQuery({
     queryKey: ["members", "/api/members"],
     queryFn: () =>
-      api<{ members: { id: number; name: string }[] }>("/api/members"),
+      api<{
+        members: {
+          id: number;
+          name: string;
+        }[];
+      }>("/api/members"),
   });
   const [role, setRole] = useState<Partial<Role>>({
     name: "",
@@ -61,11 +84,11 @@ export function RoleManager() {
     onSuccess: () => queryClient.invalidateQueries(),
   });
   return (
-    <div className="workspace-page" style={{ padding: "30px 0" }}>
+    <div className="section-spacing">
       <div className="policy-detail-grid">
-        <section className="panel">
+        <Panel>
           <h2>Community roles</h2>
-          <select
+          <SelectField
             aria-label="Role to edit"
             value={role.id || ""}
             onChange={(e) =>
@@ -82,7 +105,7 @@ export function RoleManager() {
                 {item.name}
               </option>
             ))}
-          </select>
+          </SelectField>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -90,14 +113,14 @@ export function RoleManager() {
             }}
           >
             <label htmlFor="role-name">Role name</label>
-            <input
+            <Input
               id="role-name"
               value={role.name || ""}
               onChange={(e) => setRole({ ...role, name: e.target.value })}
               required
             />
             <label htmlFor="role-description">Description</label>
-            <textarea
+            <TextArea
               id="role-description"
               value={role.description || ""}
               onChange={(e) =>
@@ -131,33 +154,33 @@ export function RoleManager() {
               </div>
             </details>
             <div className="button-row">
-              <button className="primary-button" disabled={save.isPending}>
+              <Button isDisabled={save.isPending} type="submit" variant="solid">
                 Propose {role.id ? "role changes" : "new role"}
-              </button>
+              </Button>
               {role.id && !role.is_base_role && (
-                <button
+                <Button
                   type="button"
-                  className="secondary-button"
-                  disabled={save.isPending}
-                  onClick={() => save.mutate(true)}
+                  isDisabled={save.isPending}
+                  onPress={() => save.mutate(true)}
+                  variant="outline"
                 >
                   Propose removal
-                </button>
+                </Button>
               )}
             </div>
           </form>
           {save.isSuccess && (
-            <p role="status" className="notice">
+            <Notice role="status" tone="info">
               Role change proposed.
-            </p>
+            </Notice>
           )}
           {(roles.error || save.error) && (
-            <p role="alert" className="notice error">
+            <Notice role="alert" tone="error">
               {(roles.error || save.error)?.message}
-            </p>
+            </Notice>
           )}
-        </section>
-        <section className="panel">
+        </Panel>
+        <Panel>
           <h2>Assign a role</h2>
           <p className="muted">
             Role changes follow the community’s approval process.
@@ -169,7 +192,7 @@ export function RoleManager() {
             }}
           >
             <label htmlFor="assignment-member">Member</label>
-            <select
+            <SelectField
               id="assignment-member"
               value={memberId}
               onChange={(e) => setMemberId(e.target.value)}
@@ -181,9 +204,9 @@ export function RoleManager() {
                   {member.name}
                 </option>
               ))}
-            </select>
+            </SelectField>
             <label htmlFor="assignment-role">Role</label>
-            <select
+            <SelectField
               id="assignment-role"
               value={roleId}
               onChange={(e) => setRoleId(e.target.value)}
@@ -195,40 +218,40 @@ export function RoleManager() {
                   {item.name}
                 </option>
               ))}
-            </select>
+            </SelectField>
             <label htmlFor="assignment-operation">Change</label>
-            <select
+            <SelectField
               id="assignment-operation"
               value={operation}
               onChange={(e) => setOperation(e.target.value)}
             >
               <option>Add</option>
               <option>Remove</option>
-            </select>
-            <button
-              className="primary-button"
-              style={{ marginTop: 20 }}
-              disabled={assign.isPending}
+            </SelectField>
+            <Button
+              className="actions-spacing"
+              isDisabled={assign.isPending}
+              type="submit"
+              variant="solid"
             >
               Propose assignment
-            </button>
+            </Button>
           </form>
           {assign.isSuccess && (
-            <p role="status" className="notice">
+            <Notice role="status" tone="info">
               Assignment proposed.
-            </p>
+            </Notice>
           )}
           {assign.error && (
-            <p role="alert" className="notice error">
+            <Notice role="alert" tone="error">
               {assign.error.message}
-            </p>
+            </Notice>
           )}
-        </section>
+        </Panel>
       </div>
     </div>
   );
 }
-
 type Integration = {
   name: string;
   description: string;
@@ -238,12 +261,15 @@ type Integration = {
   schema: {
     properties?: Record<
       string,
-      { type?: string; description?: string; title?: string }
+      {
+        type?: string;
+        description?: string;
+        title?: string;
+      }
     >;
     required?: string[];
   };
 };
-
 export function IntegrationsPanel() {
   const catalog = useQuery({
     queryKey: ["integrations"],
@@ -292,70 +318,69 @@ export function IntegrationsPanel() {
     },
   });
   return (
-    <div className="workspace-page" style={{ padding: "28px 0" }}>
+    <div>
       <h2>Platform connections</h2>
       {catalog.data?.local_demo && (
-        <p className="notice">
+        <Notice tone="info">
           The playground uses local events. Live platform connections are
           disabled here.
-        </p>
+        </Notice>
       )}
       {catalog.isPending && <p>Loading integrations…</p>}
       {(catalog.error || change.error) && (
-        <p className="notice error" role="alert">
+        <Notice role="alert" tone="error">
           {(catalog.error || change.error)?.message}
-        </p>
+        </Notice>
       )}
       <div className="policy-grid">
         {catalog.data?.integrations.map((item) => (
-          <section className="panel" key={item.name}>
+          <Panel key={item.name}>
             <h2>{item.name}</h2>
             <p className="muted">
               {item.description || `Connect your ${item.name} community.`}
             </p>
-            <span className="status-chip">
-              {item.enabled ? "Connected" : "Not connected"}
-            </span>
+            <Badge>{item.enabled ? "Connected" : "Not connected"}</Badge>
             {!catalog.data?.local_demo && (
-              <div style={{ marginTop: 20 }}>
+              <div className="actions-spacing">
                 {item.enabled ? (
-                  <button
-                    className="secondary-button"
-                    disabled={!catalog.data?.can_remove || change.isPending}
-                    onClick={() =>
+                  <Button
+                    isDisabled={!catalog.data?.can_remove || change.isPending}
+                    onPress={() =>
                       change.mutate({ integration: item, remove: true })
                     }
+                    type="button"
+                    variant="outline"
                   >
                     Disconnect
-                  </button>
+                  </Button>
                 ) : item.auth_type === "oauth" ? (
                   catalog.data?.can_add && (
-                    <a
-                      className="primary-button"
-                      href={`/api/app/integrations/${item.name}`}
-                    >
-                      Connect {item.name}
-                    </a>
+                    <Button asChild variant="solid">
+                      <a href={`/api/app/integrations/${item.name}`}>
+                        Connect {item.name}
+                      </a>
+                    </Button>
                   )
                 ) : (
-                  <button
-                    className="primary-button"
-                    disabled={!catalog.data?.can_add}
-                    onClick={() => {
+                  <Button
+                    isDisabled={!catalog.data?.can_add}
+                    onPress={() => {
                       setSelected(item);
                       setConfig({});
                     }}
+                    type="button"
+                    variant="solid"
                   >
                     Configure
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
-          </section>
+          </Panel>
         ))}
       </div>
       {selected && (
-        <section className="panel" style={{ marginTop: 24 }}>
+        <Panel className="section-spacing">
           <h2>Configure {selected.name}</h2>
           <form
             onSubmit={(e) => {
@@ -369,7 +394,7 @@ export function IntegrationsPanel() {
                   <label htmlFor={`config-${key}`}>
                     {field.title || key.replaceAll("_", " ")}
                   </label>
-                  <input
+                  <Input
                     id={`config-${key}`}
                     required={selected.schema.required?.includes(key)}
                     type={
@@ -391,24 +416,27 @@ export function IntegrationsPanel() {
               ),
             )}
             <div className="button-row">
-              <button className="primary-button" disabled={change.isPending}>
+              <Button
+                isDisabled={change.isPending}
+                type="submit"
+                variant="solid"
+              >
                 Connect
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className="secondary-button"
-                onClick={() => setSelected(null)}
+                onPress={() => setSelected(null)}
+                variant="outline"
               >
                 Cancel
-              </button>
+              </Button>
             </div>
           </form>
-        </section>
+        </Panel>
       )}
     </div>
   );
 }
-
 type Action = {
   platform: string;
   type: string;
@@ -424,7 +452,10 @@ export function Actions() {
   const data = useQuery({
     queryKey: ["actions"],
     queryFn: () =>
-      api<{ actions: Action[]; local_demo: boolean }>("/api/app/actions"),
+      api<{
+        actions: Action[];
+        local_demo: boolean;
+      }>("/api/app/actions"),
   });
   const [selected, setSelected] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
@@ -438,23 +469,25 @@ export function Actions() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["data"] }),
   });
   return (
-    <div className="workspace-page">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">COMMUNITY DECISIONS</p>
-          <h1>Propose an action</h1>
-          <p>Your community’s policies decide what happens next.</p>
-        </div>
-      </div>
+    <Page>
+      <PageHeading
+        title={<>Propose an action</>}
+        description={<>Your community’s policies decide what happens next.</>}
+        eyebrow={
+          <>
+            <p className="eyebrow">COMMUNITY DECISIONS</p>
+          </>
+        }
+      />
       {data.data?.local_demo ? (
-        <div className="notice">
+        <Notice tone="info">
           Try an event from a <Link to="/policies">sample policy</Link>. No live
           platform is connected to this playground.
-        </div>
+        </Notice>
       ) : (
-        <section className="panel">
+        <Panel>
           <label htmlFor="action-choice">Action</label>
-          <select
+          <SelectField
             id="action-choice"
             value={selected}
             onChange={(e) => {
@@ -468,7 +501,7 @@ export function Actions() {
                 {item.platform} · {item.name}
               </option>
             ))}
-          </select>
+          </SelectField>
           {action && (
             <form
               onSubmit={(e) => {
@@ -479,7 +512,7 @@ export function Actions() {
               {action.fields.map((field) => (
                 <div key={field.name}>
                   <label htmlFor={`action-${field.name}`}>{field.label}</label>
-                  <input
+                  <Input
                     id={`action-${field.name}`}
                     required={field.required}
                     value={values[field.name] || ""}
@@ -490,36 +523,43 @@ export function Actions() {
                   <p className="muted">{field.help_text}</p>
                 </div>
               ))}
-              <button className="primary-button" disabled={submit.isPending}>
+              <Button
+                isDisabled={submit.isPending}
+                type="submit"
+                variant="solid"
+              >
                 Propose action
-              </button>
+              </Button>
             </form>
           )}
-        </section>
+        </Panel>
       )}
       {(data.error || submit.error) && (
-        <p role="alert" className="notice error">
+        <Notice role="alert" tone="error">
           {(data.error || submit.error)?.message}
-        </p>
+        </Notice>
       )}
       {submit.isSuccess && (
-        <p className="notice" role="status">
+        <Notice role="status" tone="info">
           Action proposed.
-        </p>
+        </Notice>
       )}
-    </div>
+    </Page>
   );
 }
-
 export function Onboarding() {
   useSession();
   const navigate = useNavigate();
   const kits = useQuery({
     queryKey: ["starter-kits"],
     queryFn: () =>
-      api<{ id: string; name: string; description: string }[]>(
-        "/api/app/onboarding",
-      ),
+      api<
+        {
+          id: string;
+          name: string;
+          description: string;
+        }[]
+      >("/api/app/onboarding"),
     retry: false,
   });
   const initialize = useMutation({
@@ -532,32 +572,34 @@ export function Onboarding() {
   });
   return (
     <main className="workspace-page">
-      <h1>Set up your community</h1>
-      <p>Choose an initial set of governance policies.</p>
-      <div className="policy-grid" style={{ marginTop: 24 }}>
+      <PageHeading
+        title="Set up your community"
+        description="Choose an initial set of governance policies."
+      />
+      <div className="policy-grid section-spacing">
         {kits.data?.map((kit) => (
-          <section className="panel" key={kit.id}>
+          <Panel key={kit.id}>
             <h2>{kit.name}</h2>
             <p>{kit.description}</p>
-            <button
-              className="primary-button"
-              disabled={initialize.isPending}
-              onClick={() => initialize.mutate(kit.id)}
+            <Button
+              isDisabled={initialize.isPending}
+              onPress={() => initialize.mutate(kit.id)}
+              type="button"
+              variant="solid"
             >
               Use this starter kit
-            </button>
-          </section>
+            </Button>
+          </Panel>
         ))}
       </div>
       {(kits.error || initialize.error) && (
-        <p role="alert" className="notice error">
+        <Notice role="alert" tone="error">
           {(kits.error || initialize.error)?.message}
-        </p>
+        </Notice>
       )}
     </main>
   );
 }
-
 export function Connection() {
   const { platform } = useParams();
   const [search] = useSearchParams();
@@ -566,31 +608,29 @@ export function Connection() {
     queryKey: ["connection", platform],
     enabled: platform === "reddit" || platform === "discord",
     queryFn: () =>
-      api<{ choices: [string, string][] }>(`/api/app/connection/${platform}`),
+      api<{
+        choices: [string, string][];
+      }>(`/api/app/connection/${platform}`),
   });
   if (!platform)
     return (
-      <main className="login-page">
-        <section className="login-card">
-          <h1>Connect your community</h1>
-          <p>Choose its home platform to authorize PolicyKit.</p>
-          <div className="button-row">
-            <a
-              className="primary-button"
-              href="/authorize_platform?platform=slack&type=app"
-            >
+      <AuthPage>
+        <h1>Connect your community</h1>
+        <p>Choose its home platform to authorize PolicyKit.</p>
+        <div className="button-row">
+          <Button asChild variant="solid">
+            <a href="/authorize_platform?platform=slack&type=app">
               Connect Slack
             </a>
-            <a
-              className="secondary-button"
-              href="/authorize_platform?platform=discord&type=app"
-            >
+          </Button>
+          <Button asChild variant="outline">
+            <a href="/authorize_platform?platform=discord&type=app">
               Connect Discord
             </a>
-          </div>
-          <Link to="/login">Return to sign in</Link>
-        </section>
-      </main>
+          </Button>
+        </div>
+        <Link to="/login">Return to sign in</Link>
+      </AuthPage>
     );
   const action =
     platform === "reddit"
@@ -600,7 +640,7 @@ export function Connection() {
         : "/discourse/request_key";
   return (
     <main className="workspace-page">
-      <section className="panel">
+      <Panel>
         <h1>Connect {platform}</h1>
         <form method="post" action={action}>
           <input
@@ -616,12 +656,12 @@ export function Connection() {
                 value={search.get("state") || "policykit_discourse_user_login"}
               />
               <label htmlFor="discourse-url">Community URL</label>
-              <input type="url" id="discourse-url" name="url" required />
+              <Input type="url" id="discourse-url" name="url" required />
             </>
           ) : (
             <>
               <label htmlFor="connection-choice">Community</label>
-              <select
+              <SelectField
                 id="connection-choice"
                 name={platform === "reddit" ? "subreddit" : "guild_id"}
                 required
@@ -631,23 +671,24 @@ export function Connection() {
                     {name}
                   </option>
                 ))}
-              </select>
+              </SelectField>
             </>
           )}
-          <button
-            className="primary-button"
-            style={{ marginTop: 24 }}
-            disabled={!session.data?.csrf_token}
+          <Button
+            className="section-spacing"
+            isDisabled={!session.data?.csrf_token}
+            type="submit"
+            variant="solid"
           >
             Continue
-          </button>
+          </Button>
         </form>
         {data.error && (
-          <p role="alert" className="notice error">
+          <Notice role="alert" tone="error">
             {data.error.message}
-          </p>
+          </Notice>
         )}
-      </section>
+      </Panel>
     </main>
   );
 }

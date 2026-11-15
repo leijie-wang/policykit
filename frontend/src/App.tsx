@@ -1,3 +1,5 @@
+import { Page, Badge, Notice, Brand, AuthPage } from "./components/ui/layout";
+import { Button } from "./react-aria-components-tailwind-starter/button";
 import { Component, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -20,10 +22,13 @@ import { Settings } from "./settings";
 import { PoliciesPage, PolicyPage } from "./pages/Policies";
 import { Workbench } from "./pages/Workbench";
 import { Actions, Connection, Onboarding } from "./pages/Community";
-
 class PageBoundary extends Component<
-  { children: ReactNode },
-  { error: Error | null }
+  {
+    children: ReactNode;
+  },
+  {
+    error: Error | null;
+  }
 > {
   state = { error: null as Error | null };
   static getDerivedStateFromError(error: Error) {
@@ -32,25 +37,26 @@ class PageBoundary extends Component<
   render() {
     if (this.state.error)
       return (
-        <div className="workspace-page">
-          <div className="notice error" role="alert">
+        <Page>
+          <Notice role="alert" tone="error">
             <h1>We couldn’t load this page</h1>
             <p>{this.state.error.message}</p>
-            <button
-              onClick={() => {
+            <Button
+              onPress={() => {
                 queryClient.resetQueries();
                 this.setState({ error: null });
               }}
+              type="button"
+              variant="outline"
             >
               Try again
-            </button>
-          </div>
-        </div>
+            </Button>
+          </Notice>
+        </Page>
       );
     return this.props.children;
   }
 }
-
 function Shell() {
   const session = useSession();
   const navigate = useNavigate();
@@ -66,23 +72,19 @@ function Shell() {
     return <p className="workspace-page">Loading your community…</p>;
   if (session.error)
     return (
-      <div className="workspace-page notice error" role="alert">
+      <Notice role="alert" tone="error" className="workspace-page">
         The backend is unavailable. {session.error.message}
-      </div>
+      </Notice>
     );
   if (!session.data?.authenticated) return <Navigate to="/login" replace />;
   return (
     <div className="workspace-shell">
       <aside className="workspace-sidebar">
-        <Link className="workspace-brand" to="/">
-          <span className="brand-mark">P</span> PolicyKit
-        </Link>
+        <Brand linked />
         <div className="community-label">
           <small>YOUR COMMUNITY</small>
           <strong>{session.data.community?.name}</strong>
-          {session.data.local_demo && (
-            <span className="status-chip">Local playground</span>
-          )}
+          {session.data.local_demo && <Badge>Local playground</Badge>}
         </div>
         <nav aria-label="Main navigation">
           {[
@@ -101,13 +103,14 @@ function Shell() {
         </nav>
         <div className="workspace-account">
           <span>{session.data.user?.name}</span>
-          <button
-            className="text-button"
-            disabled={signOut.isPending}
-            onClick={() => signOut.mutate()}
+          <Button
+            isDisabled={signOut.isPending}
+            onPress={() => signOut.mutate()}
+            type="button"
+            variant="link"
           >
             Sign out
-          </button>
+          </Button>
           {signOut.error && <p role="alert">{signOut.error.message}</p>}
         </div>
       </aside>
@@ -119,7 +122,6 @@ function Shell() {
     </div>
   );
 }
-
 function Login() {
   const session = useSession();
   const navigate = useNavigate();
@@ -132,58 +134,52 @@ function Login() {
   });
   if (session.data?.authenticated) return <Navigate to="/" replace />;
   return (
-    <main className="login-page">
-      <section className="login-card">
-        <div className="workspace-brand">
-          <span className="brand-mark">P</span> PolicyKit
-        </div>
-        <p className="eyebrow">COMMUNITY GOVERNANCE</p>
-        <h1>
-          A place to shape
-          <br />
-          how your community works.
-        </h1>
-        <p>
-          Explore policies, test your ideas, and see the decisions they produce.
-        </p>
-        {session.isPending ? (
-          <p>Connecting…</p>
-        ) : session.data?.local_demo ? (
-          <>
-            <button
-              className="primary-button"
-              disabled={login.isPending}
-              onClick={() => login.mutate()}
-            >
-              {login.isPending ? "Opening…" : "Open local playground"}
-            </button>
-            <p className="muted">
-              Sample members and policies. No live community connection.
-            </p>
-          </>
-        ) : (
-          <a
-            className="primary-button"
-            href="/authorize_platform?platform=slack&type=user"
+    <AuthPage>
+      <p className="eyebrow">COMMUNITY GOVERNANCE</p>
+      <h1>
+        A place to shape
+        <br />
+        how your community works.
+      </h1>
+      <p>
+        Explore policies, test your ideas, and see the decisions they produce.
+      </p>
+      {session.isPending ? (
+        <p>Connecting…</p>
+      ) : session.data?.local_demo ? (
+        <>
+          <Button
+            isDisabled={login.isPending}
+            onPress={() => login.mutate()}
+            type="button"
+            variant="solid"
           >
+            {login.isPending ? "Opening…" : "Open local playground"}
+          </Button>
+          <p className="muted">
+            Sample members and policies. No live community connection.
+          </p>
+        </>
+      ) : (
+        <Button asChild variant="solid">
+          <a href="/authorize_platform?platform=slack&type=user">
             Sign in with Slack
           </a>
-        )}
-        {!session.data?.local_demo && !session.isPending && (
-          <p>
-            <Link to="/connect">Connect a new community</Link>
-          </p>
-        )}
-        {(session.error || login.error) && (
-          <p className="notice error" role="alert">
-            {(session.error || login.error)?.message}
-          </p>
-        )}
-      </section>
-    </main>
+        </Button>
+      )}
+      {!session.data?.local_demo && !session.isPending && (
+        <p>
+          <Link to="/connect">Connect a new community</Link>
+        </p>
+      )}
+      {(session.error || login.error) && (
+        <Notice role="alert" tone="error">
+          {(session.error || login.error)?.message}
+        </Notice>
+      )}
+    </AuthPage>
   );
 }
-
 export function App() {
   return (
     <Routes>

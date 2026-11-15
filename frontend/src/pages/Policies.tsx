@@ -1,73 +1,86 @@
+import { TextArea } from "../react-aria-components-tailwind-starter/field";
+import {
+  Page,
+  Badge,
+  Panel,
+  PageHeading,
+  Notice,
+} from "../components/ui/layout";
+import { Button } from "../react-aria-components-tailwind-starter/button";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { api, type PolicyRecord } from "../api";
 import { useSession } from "../session";
 import { queryClient } from "../query";
-
 export function PoliciesPage() {
   const { data, isPending, error } = useQuery({
     queryKey: ["policies"],
     queryFn: () => api<PolicyRecord[]>("/api/app/policies"),
   });
   return (
-    <div className="workspace-page">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">COMMUNITY RULES</p>
-          <h1>Policies</h1>
-          <p>Review what’s running and explore how it behaves.</p>
-        </div>
-        <Link className="primary-button" to="/workbench">
-          Open workbench
-        </Link>
-      </div>
+    <Page>
+      <PageHeading
+        title={<>Policies</>}
+        description={<>Review what’s running and explore how it behaves.</>}
+        eyebrow={
+          <>
+            <p className="eyebrow">COMMUNITY RULES</p>
+          </>
+        }
+        actions={
+          <>
+            <Button asChild variant="solid">
+              <Link to="/workbench">Open workbench</Link>
+            </Button>
+          </>
+        }
+      />
       {isPending && <p>Loading policies…</p>}
       {error && (
-        <p role="alert" className="notice error">
+        <Notice role="alert" tone="error">
           {error.message}
-        </p>
+        </Notice>
       )}
       <div className="policy-grid">
         {data?.map((policy) => (
-          <Link
-            key={policy.id}
-            className="policy-card"
-            to={`/policies/${policy.id}`}
-          >
-            <span
-              className={`status-chip ${policy.is_active ? "" : "inactive"}`}
-            >
-              {policy.is_active ? "Active" : "Inactive"}
-            </span>
-            <h2>{policy.name}</h2>
-            <p>{policy.description || "No description yet."}</p>
-            <div className="card-foot">
-              <span>
-                {policy.runtime === "staged"
-                  ? "Staged policy"
-                  : "Script policy"}
-              </span>
-              <span aria-hidden>View policy →</span>
-            </div>
-          </Link>
+          <Panel key={policy.id} asChild className="policy-card">
+            <Link to={`/policies/${policy.id}`}>
+              <Badge
+                className={`status-chip ${policy.is_active ? "" : "inactive"}`}
+              >
+                {policy.is_active ? "Active" : "Inactive"}
+              </Badge>
+              <h2>{policy.name}</h2>
+              <p>{policy.description || "No description yet."}</p>
+              <div className="card-foot">
+                <span>
+                  {policy.runtime === "staged"
+                    ? "Staged policy"
+                    : "Script policy"}
+                </span>
+                <span aria-hidden>View policy →</span>
+              </div>
+            </Link>
+          </Panel>
         ))}
       </div>
       {data?.length === 0 && (
-        <p className="notice">This community has no policies yet.</p>
+        <Notice tone="info">This community has no policies yet.</Notice>
       )}
-    </div>
+    </Page>
   );
 }
-
 type Replay = {
   status: string;
-  messages: { text: string; channel: string }[];
+  messages: {
+    text: string;
+    channel: string;
+  }[];
   actions: unknown[];
   store: Record<string, unknown>;
   proposal_id: number;
 };
-
 export function PolicyPage() {
   const { policyId } = useParams();
   const session = useSession().data;
@@ -104,46 +117,55 @@ export function PolicyPage() {
     return <p className="workspace-page">Loading policy…</p>;
   if (policy.error || !policy.data)
     return (
-      <p className="workspace-page notice error" role="alert">
+      <Notice role="alert" tone="error" className="workspace-page">
         {policy.error?.message || "Policy not found"}
-      </p>
+      </Notice>
     );
   const data = policy.data;
   return (
-    <div className="workspace-page">
+    <Page>
       <Link className="back-link" to="/policies">
         ← All policies
       </Link>
-      <div className="page-heading">
-        <div>
-          <span className={`status-chip ${data.is_active ? "" : "inactive"}`}>
-            {data.is_active ? "Active" : "Inactive"}
-          </span>
-          <h1>{data.name}</h1>
-          <p>{data.description}</p>
-        </div>
-        <button
-          className="secondary-button"
-          disabled={lifecycle.isPending}
-          onClick={() =>
-            lifecycle.mutate(data.is_active ? "remove" : "recover")
-          }
-        >
-          Propose {data.is_active ? "removal" : "recovery"}
-        </button>
-      </div>
+      <PageHeading
+        title={<>{data.name}</>}
+        description={<>{data.description}</>}
+        eyebrow={
+          <>
+            <Badge
+              className={`status-chip ${data.is_active ? "" : "inactive"}`}
+            >
+              {data.is_active ? "Active" : "Inactive"}
+            </Badge>
+          </>
+        }
+        actions={
+          <>
+            <Button
+              isDisabled={lifecycle.isPending}
+              onPress={() =>
+                lifecycle.mutate(data.is_active ? "remove" : "recover")
+              }
+              type="button"
+              variant="outline"
+            >
+              Propose {data.is_active ? "removal" : "recovery"}
+            </Button>
+          </>
+        }
+      />
       {submitted && (
-        <p role="status" className="notice">
+        <Notice role="status" tone="info">
           Change proposed through your community’s governance process.
-        </p>
+        </Notice>
       )}
       {lifecycle.error && (
-        <p role="alert" className="notice error">
+        <Notice role="alert" tone="error">
           {lifecycle.error.message}
-        </p>
+        </Notice>
       )}
       <div className="policy-detail-grid">
-        <section className="panel">
+        <Panel>
           <h2>Policy code</h2>
           {data.script_code !== undefined ? (
             <pre className="code-view">
@@ -159,22 +181,22 @@ export function PolicyPage() {
               </div>
             ))
           )}
-        </section>
+        </Panel>
         <div className="panel-stack">
           {data.handlers && (
-            <section className="panel">
+            <Panel>
               <h2>Listening for</h2>
               {Object.keys(data.handlers).map((event) => (
                 <span className="event-chip" key={event}>
                   {event}
                 </span>
               ))}
-            </section>
+            </Panel>
           )}
           {session?.local_demo &&
             session.user?.is_admin &&
             data.runtime !== "staged" && (
-              <section className="panel">
+              <Panel>
                 <h2>Try a local message</h2>
                 <p className="muted">
                   Replay an event against this policy. Responses stay in this
@@ -187,23 +209,24 @@ export function PolicyPage() {
                   }}
                 >
                   <label htmlFor="replay-message">Message</label>
-                  <textarea
+                  <TextArea
                     id="replay-message"
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     required
                   />
-                  <button
-                    className="primary-button"
-                    disabled={!data.is_active || replay.isPending}
+                  <Button
+                    isDisabled={!data.is_active || replay.isPending}
+                    type="submit"
+                    variant="solid"
                   >
                     {replay.isPending ? "Running…" : "Replay message"}
-                  </button>
+                  </Button>
                 </form>
                 {replay.error && (
-                  <p role="alert" className="notice error">
+                  <Notice role="alert" tone="error">
                     {replay.error.message}
-                  </p>
+                  </Notice>
                 )}
                 {replay.data && (
                   <div className="replay-result" role="status">
@@ -216,18 +239,18 @@ export function PolicyPage() {
                     </p>
                   </div>
                 )}
-              </section>
+              </Panel>
             )}
           {data.store && (
-            <section className="panel">
+            <Panel>
               <h2>Saved state</h2>
               <pre className="json-view">
                 {JSON.stringify(data.store, null, 2)}
               </pre>
-            </section>
+            </Panel>
           )}
         </div>
       </div>
-    </div>
+    </Page>
   );
 }

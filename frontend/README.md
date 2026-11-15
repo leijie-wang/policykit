@@ -21,3 +21,29 @@ by `npm run dev` here. `POLICYKIT_BACKEND_URL` changes the proxy target (default
 
 See [the architecture and local setup guide](../docs/frontend-backend.md) for
 service boundaries, sample policies, backend configuration and known limits.
+
+## Shared UI conventions
+
+Keep the frontend consistent by composing the existing components:
+
+- `src/tokens.css` is the source for the PolicyKit palette, typography, radii,
+  and spacing. Both Tailwind aliases and the React Aria controls use these tokens.
+- `src/components/ui/layout.tsx` provides `Page`, `PageHeading`, `Panel`, `Badge`,
+  `Notice`, `Brand`, and the common login layout. Use these across pages.
+- Use the existing React Aria `Button` for actions. Its default is the primary
+  button; `outline`, `plain`, and `link` cover secondary actions. For navigation,
+  use `Button asChild` around a router `Link` or an anchor. This uses the same
+  style implementation without nesting interactive elements. Do not add a
+  second button stylesheet or page-specific button colors/padding.
+- `Input` and `TextArea` share their control styles with `SelectField`. Settings
+  and pipeline stages share the keyboard-accessible `Tabs` component. Keep native
+  radio/checkbox semantics, explicit labels, focus states, and disabled behavior.
+- Put shared control styling in `src/components/ui/ui.css`; keep page arrangement
+  in `workspace.css`. Page components should not hardcode color values or inline
+  presentation styles. `unstyle` is reserved for composed controls such as the
+  run-history selector, not a replacement for the standard action variants.
+
+`src/assets/policykit-logo.svg` is the existing PolicyKit scroll-and-quill SVG,
+retained from `policykit/policyengine/static/policyengine/icon/logo.svg`. The
+frontend owns its asset so it does not depend on Django static serving. `Brand`
+is its single UI entry point; the favicon uses the same asset.

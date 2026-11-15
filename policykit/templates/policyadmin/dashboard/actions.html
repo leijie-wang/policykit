@@ -77,12 +77,6 @@
       <div class="actionPanelContent">
         <table class="table table-hover">
           <tbody>
-            <tr id="addPlatformPolicy" class="actionItem">
-              <td>Add platform policy</td>
-            </tr>
-            <tr id="editPlatformPolicy" class="actionItem">
-              <td>Edit platform policy</td>
-            </tr>
             <tr id="removePlatformPolicy" class="actionItem">
               <td>Remove platform policy</td>
             </tr>
@@ -99,12 +93,6 @@
       <div class="actionPanelContent">
         <table class="table table-hover">
           <tbody>
-            <tr id="addConstitutionPolicy" class="actionItem">
-              <td>Add constitution policy</td>
-            </tr>
-            <tr id="editConstitutionPolicy" class="actionItem">
-              <td>Edit constitution policy</td>
-            </tr>
             <tr id="removeConstitutionPolicy" class="actionItem">
               <td>Remove constitution policy</td>
             </tr>
@@ -121,12 +109,6 @@
       <div class="actionPanelContent">
         <table class="table table-hover">
           <tbody>
-            <tr id="addTriggerPolicy" class="actionItem">
-              <td>Add trigger policy</td>
-            </tr>
-            <tr id="editTriggerPolicy" class="actionItem">
-              <td>Edit trigger policy</td>
-            </tr>
             <tr id="removeTriggerPolicy" class="actionItem">
               <td>Remove trigger policy</td>
             </tr>
@@ -212,16 +194,10 @@
 
 {% block scripts %}
 <script>
-  document.getElementById("addConstitutionPolicy").addEventListener("click", function(){ navEditor('Constitution', 'Add'); });
-  document.getElementById("editConstitutionPolicy").addEventListener("click", function(){ navPolicySelect('Constitution', 'Change'); });
   document.getElementById("removeConstitutionPolicy").addEventListener("click", function(){ navPolicySelect('Constitution', "Remove"); });
   document.getElementById("recoverConstitutionPolicy").addEventListener("click", function(){ navPolicySelect('Constitution', "Recover"); });
-  document.getElementById("addPlatformPolicy").addEventListener("click", function(){ navEditor('Platform', 'Add'); });
-  document.getElementById("editPlatformPolicy").addEventListener("click", function(){ navPolicySelect('Platform', 'Change'); });
   document.getElementById("removePlatformPolicy").addEventListener("click", function(){ navPolicySelect('Platform', "Remove"); });
   document.getElementById("recoverPlatformPolicy").addEventListener("click", function(){ navPolicySelect('Platform', "Recover"); });
-  document.getElementById("addTriggerPolicy").addEventListener("click", function(){ navEditor('Trigger', 'Add'); });
-  document.getElementById("editTriggerPolicy").addEventListener("click", function(){ navPolicySelect('Trigger', 'Change'); });
   document.getElementById("removeTriggerPolicy").addEventListener("click", function(){ navPolicySelect('Trigger', "Remove"); });
   document.getElementById("recoverTriggerPolicy").addEventListener("click", function(){ navPolicySelect('Trigger', "Recover"); });
 
@@ -239,9 +215,6 @@
     window.location.href = `/main/actions/${app_name}/${action_type}`
   }
 
-  function navEditor(type, operation) {
-    window.location.href = `/main/editor?type=${type}&operation=${operation}`
-  }
 
   function navPolicySelect(type, operation) {
     window.location.href = `/main/selectpolicy?type=${type}&operation=${operation}`;

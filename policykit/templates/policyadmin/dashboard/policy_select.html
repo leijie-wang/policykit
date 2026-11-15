@@ -91,7 +91,7 @@
     const policy = select.options[select.selectedIndex].value;
 
     if (operation == "Change") {
-      window.location.href = `/main/editor?type=${type}&operation=${operation}&policy=${policy}`;
+      window.location.href = `/main/policy/?policy=${policy}`;
       return
     }
 

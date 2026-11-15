@@ -264,11 +264,9 @@ export function Guidelines() {
 export function Policies({
   policies,
   type,
-  addURL,
 }: {
   policies: undefined | PolicySummary[];
   type: string | null;
-  addURL: string | null;
 }) {
   let policiesElement;
   if (!policies) {
@@ -292,7 +290,7 @@ export function Policies({
             title: policy.name,
             description: policy.description,
             details: <></>,
-            url: `/main/editor/?policy=${policy.id}&operation=Change`,
+            url: `/main/policy/?policy=${policy.id}`,
           }))}
         />
       );
@@ -303,9 +301,6 @@ export function Policies({
     <section className="px-8 py-7 mt-4 border-2 border-gray-200 rounded-lg bg-white">
       <div className="flex items-center justify-between mb-4">
         <h3 className="h3">{header}</h3>
-        <a href={addURL || undefined} className="button primary medium">
-          Add
-        </a>
       </div>
 
       {policiesElement}
@@ -389,7 +384,6 @@ export function MetaGovernance() {
       <Policies
         type="Constitutional"
         policies={data?.constitution_policies}
-        addURL={null}
       />
       <Roles roles={data?.roles} />
     </section>
@@ -471,7 +465,6 @@ export function Dashboard() {
               ? [...data.trigger_policies, ...data.platform_policies]
               : undefined
           }
-          addURL={"/no-code/main"}
         />
         <MetaGovernance />
       </div>

@@ -10,6 +10,8 @@ PolicyKit currently supports governance-authoring on Slack, Reddit, and Discours
 
 See the PolicyKit Read The Docs for [installation instructions](https://policykit.readthedocs.io/en/latest/gettingstarted.html).
 
+The Pika form-based authoring system has been retired. See [Pika retirement](docs/pika-retirement.md) for the removal scope, migration behavior, and retained policy execution APIs.
+
 ## Learn More
 
 You can learn more about PolicyKit and its origins in Elinor Ostrom's framework of commons governance in the PolicyKit team's ACM UIST 2020 [paper](https://policykit.org/static/policyengine/pdf/policykit_uist2020.pdf) and [video](https://vimeo.com/446531759).

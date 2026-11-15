@@ -42,8 +42,9 @@ urlpatterns = [
     path('auth/<str:plugin_name>/callback', plugin_auth_callback),
     path('logout/', policyviews.logout, name="logout"),
     path('main/', policyviews.dashboard, name="dashboard"),
-    path('main/policynew', policyviews.policynew),
-    path('main/editor/', policyviews.editor),
+    path('main/policy/', policyviews.policy_detail, name='policy_detail'),
+    # Preserve existing policy links without restoring the authoring interface.
+    path('main/editor/', policyviews.policy_detail),
     path('main/selectrole/', policyviews.selectrole),
     path('main/roleusers/', policyviews.roleusers, name="members"),
     path('main/roleeditor/', policyviews.roleeditor),
@@ -58,7 +59,6 @@ urlpatterns = [
     path('main/logs/', policyviews.logs_view, name='logs'),
 
     # # admin modals
-    # path('main/modal/policynew/', policyviews.policynew),
     # path('main/modal/documenteditor/', policyviews.documenteditor),
 
     path('admin/', admin.site.urls),
@@ -71,9 +71,6 @@ urlpatterns = [
     path('github/', include('integrations.github.urls')),
     path('opencollective/', include('integrations.opencollective.urls')),
 
-    # custom views for policybuilding apps
-    path('collectivevoice/', include('policybuilding_apps.urls')),
-
     # default enable/disable views
     path('<slug:integration>/enable_integration', policyviews.enable_integration),
     path('<slug:integration>/disable_integration', policyviews.disable_integration),
@@ -85,11 +82,6 @@ urlpatterns = [
     path('api/hooks/<slug:plugin_name>/<slug:community_slug>', handle_incoming_webhook),
     path('api/hooks/<slug:plugin_name>/<slug:community_slug>/<slug:community_platform_id>', handle_incoming_webhook),
     # path("schema/", Schema.as_view()),
-    # urls of no-code UI
-    path('no-code/main', policyviews.main),
-    path('no-code/create', policyviews.create_policy),
-    path('no-code/view', policyviews.view_policy_json),
-    path('no-code/generate_code', policyviews.generate_code),
     path('api/members', policyapiviews.members),
     path('api/dashboard', policyapiviews.dashboard),
     path('api/community_doc', policyapiviews.community_doc),

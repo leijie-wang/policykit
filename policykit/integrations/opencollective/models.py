@@ -69,10 +69,6 @@ class OpenCollectivePostMessage(BaseAction):
         permissions = (("can_execute_opencollectivepostmessage", "Can execute open collective post message"),)
 
     
-    def execution_codes(**kwargs):
-        text = kwargs.get("text", "")
-        expense_id = kwargs.get("expense_id", "")
-        return f"opencollective.post_message(text={text}, expense_id={expense_id})"
 
 class OpenCollectiveProcessExpense(BaseAction):
     EXECUTE_PARAMETERS = ["expense_id", "action"]
@@ -105,18 +101,9 @@ class OpenCollectiveProcessExpense(BaseAction):
     class Meta:
         permissions = (("can_execute_opencollectiveprocessexpense", "Can execute open collective process expense"),)
 
-    def execution_codes(**kwargs):
-        expense_id = kwargs.get("expense_id", "")
-        action = kwargs.get("process_action", "")
-        return f"opencollective.process_expense(action={action}, expense_id={expense_id})"
 
 class ExpenseEvent(TriggerAction):
     data = models.JSONField()
-    FILTER_PARAMETERS = {
-        "description": "OpencollectiveExpenseContent", "type": "OpencollectiveExpenseType",
-        "amount": "OpencollectiveAmount", 
-        "tags": "OpencollectiveExpenseTag" #TODO
-    }
     
     class Meta:
         abstract = True

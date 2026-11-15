@@ -113,7 +113,6 @@ INSTALLED_APPS = [
     'metagov.core',
     'policyengine',
     'constitution',
-    'policybuilding_apps',
     'pattern_library',
     "rest_framework",
     "django_vite",

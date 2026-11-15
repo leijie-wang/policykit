@@ -1,4 +1,4 @@
-Headers for onboarding and no-code flow
+Headers for onboarding
 
 Usage:
 

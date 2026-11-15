@@ -5,7 +5,6 @@ import traceback
 
 from actstream import action as actstream_action
 
-import policyengine.generate_codes as CodeGenerator
 from policyengine.safe_exec_code import execute_user_code
 import policyengine.utils as Utils
 

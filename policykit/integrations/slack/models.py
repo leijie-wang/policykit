@@ -236,40 +236,6 @@ class SlackPostMessage(GovernableAction):
     AUTH = "admin_bot"
     EXECUTE_PARAMETERS = ["text", "channel"]
     ACTION_NAME = "Post Message"
-    FILTER_PARAMETERS = [
-        {
-            "name": "initiator",
-            "label": "Initiator",
-            "entity": "CommunityUser",
-            "prompt": "the user who posted a message on Slack",
-            "is_list": False,
-            "type": "string",
-        },
-        {
-            "name": "text",
-            "label": "Message",
-            "entity": "Text",
-            "prompt": "the message that was posted on Slack",
-            "is_list": False,
-            "type": "string"
-        },
-        {
-            "name": "channel",
-            "label": "Channel",
-            "entity": "SlackChannel",
-            "prompt": "the channel where the message was posted",
-            "is_list": False,
-            "type": "string"
-        },
-        {
-            "name": "timestamp",
-            "label": "Time",
-            "entity": "Timestamp",
-            "prompt": "the timestamp of the posted message",
-            "is_list": False,
-            "type": "string"
-        }
-    ]
     EXECUTE_VARIABLES = [
         {
             "name": "text",
@@ -320,54 +286,12 @@ class SlackPostMessage(GovernableAction):
         }
         super()._revert(values=values, call=SLACK_METHOD_ACTION)
 
-    def execution_codes(**kwargs):
-        text = kwargs.get("text", "")
-        channel = kwargs.get("channel", None)
-        if not channel: # when the channel is an empty string
-            channel = None
-        thread =  kwargs.get("thread", None)
-        return f"slack.post_message(text={text}, channel={channel}, thread_ts={thread})"
 
 class SlackRenameConversation(GovernableAction):
     ACTION = "conversations.rename"
     AUTH = "admin_user"
     EXECUTE_PARAMETERS = ["channel", "name"]
-    # FILTER_PARAMETERS = {"initiator": "CommunityUser", "name": "Text", "previous_name": "Text", "channel": None}
     ACTION_NAME = "Rename Channel"
-    FILTER_PARAMETERS = [
-        {
-            "name": "initiator",
-            "label": "Initiator",
-            "entity": "CommunityUser",
-            "prompt": "the user who renamed a channel on Slack",
-            "is_list": False,
-            "type": "string"
-        },
-        {
-            "name": "text",
-            "label": "New Name",
-            "entity": "Text",
-            "prompt": "the new name of the channel",
-            "is_list": False,
-            "type": "string"
-        },
-        {
-            "name": "previous_name",
-            "label": "Old Name",
-            "entity": "Text",
-            "prompt": "the old name of the channel before being renamed",
-            "is_list": False,
-            "type": "string"
-        },
-        {
-            "name": "channel",
-            "label": "Channel",
-            "entity": "SlackChannel",
-            "prompt": "the channel that was renamed",
-            "is_list": False,
-            "type": "string"
-        }
-    ]
     EXECUTE_VARIABLES = [
         {
             "name": "channel",
@@ -409,47 +333,13 @@ class SlackRenameConversation(GovernableAction):
         }
         super()._revert(values=values, call=SLACK_METHOD_ACTION)
 
-    def execution_codes(**kwargs):
-        name = kwargs.get("name", None)
-        channel = kwargs.get("channel", None)
-        if name and channel:
-            return f"slack.rename_conversation(channel={channel}, name={name})"
-        else:
-            logger.error(f"When generating code for SlackRenameConversation: missing name or channel: {name}, {channel}")
 
 
 class SlackJoinConversation(GovernableAction):
     ACTION = "conversations.invite"
     AUTH = "admin_user"
     EXECUTE_PARAMETERS = ["channel", "users"]
-    # FILTER_PARAMETERS = {"initiator": "CommunityUser", "channel": None, "users": None}
     ACTION_NAME = "Invite User to Channel"
-    FILTER_PARAMETERS = [
-        {
-            "name": "initiator",
-            "label": "Invitor",
-            "entity": "CommunityUser",
-            "prompt": "the user who invited new users to a channel on Slack",
-            "is_list": False,
-            "type": "string"
-        },
-        {
-            "name": "channel",
-            "label": "Channel",
-            "entity": "SlackChannel",
-            "prompt": "the channel where new users were invited to join",
-            "is_list": False,
-            "type": "string"
-        },
-        {
-            "name": "users",
-            "label": "Invited Users",
-            "entity": "CommunityUser",
-            "prompt": "the users who were invited to join the channel",
-            "is_list": True,
-            "type": "string"
-        }
-    ]
     EXECUTE_VARIABLES = [
         {
             "name": "channel",
@@ -491,13 +381,6 @@ class SlackJoinConversation(GovernableAction):
             # TODO: handle that by using a different token or `conversations.leave` if we have the user's token
             super()._revert(values=values, call=SLACK_METHOD_ACTION)
 
-    def execution_codes(**kwargs):
-        channel = kwargs.get("channel", None)
-        users = kwargs.get("users", None)
-        if channel and users:
-            return f"slack.join_conversation(channel={channel}, users={users})"
-        else:
-            logger.error(f"When generating code for SlackJoinConversation: missing channel or users: {channel}, {users}")
 
 class SlackPinMessage(GovernableAction):
     """
@@ -506,26 +389,7 @@ class SlackPinMessage(GovernableAction):
     ACTION = "pins.add"
     AUTH = "bot"
     EXECUTE_PARAMETERS = ["channel", "timestamp"]
-    # FILTER_PARAMETERS = {"initiator": "CommunityUser", "channel": None, "timestamp": "Timestamp"}
     ACTION_NAME = "Pin Message "
-    FILTER_PARAMETERS = [
-        {
-            "name": "initiator",
-            "label": "Initiator",
-            "entity": "CommunityUser",
-            "prompt": "the user who pinned a message on Slack",
-            "is_list": False,
-            "type": "string"
-        },
-        {
-            "name": "channel",
-            "label": "Channel",
-            "entity": "SlackChannel",
-            "prompt": "the channel where a message was pinned",
-            "is_list": False,
-            "type": "string"
-        }
-    ]
     EXECUTE_VARIABLES = [
         {
             "name": "channel",
@@ -569,42 +433,7 @@ class SlackScheduleMessage(GovernableAction):
     """
     ACTION = "chat.scheduleMessage"
     EXECUTE_PARAMETERS = ["text", "channel", "post_at"]
-    # FILTER_PARAMETERS = {"text": "Text", "channel": None, "post_at": "Timestamp"}
     ACTION_NAME = "Schedule Message"
-    FILTER_PARAMETERS = [
-        {
-            "name": "initiator",
-            "label": "Initiator",
-            "entity": "CommunityUser",
-            "prompt": "the user who scheduled a message on Slack",
-            "is_list": False,
-            "type": "string"
-        },
-        {
-            "name": "text",
-            "label": "Message",
-            "entity": "Text",
-            "prompt": "the message that was scheduled",
-            "is_list": False,
-            "type": "string"
-        },
-        {
-            "name": "channel",
-            "label": "Channel",
-            "entity": "SlackChannel",
-            "prompt": "the channel where the message was scheduled",
-            "is_list": False,
-            "type": "string"
-        },
-        {
-            "name": "post_at",
-            "label": "Scheduled time",
-            "entity": "Timestamp",
-            "prompt": "the time when the message was scheduled",
-            "is_list": False,
-            "type": "timestamp"
-        }
-    ]
     EXECUTE_VARIABLES = [
         {
             "name": "text",
@@ -649,34 +478,7 @@ class SlackKickConversation(GovernableAction):
     ACTION = "conversations.kick"
     AUTH = "user"
     EXECUTE_PARAMETERS = ["user", "channel"]
-    # FILTER_PARAMETERS = {"initiator": "CommunityUser", "channel": None, "user": "CommunityUser"}
     ACTION_NAME = "Kick User from Channel"
-    FILTER_PARAMETERS = [
-        {
-            "name": "initiator",
-            "label": "Initiator",
-            "entity": "CommunityUser",
-            "prompt": "the user who kicked another user from a channel on Slack",
-            "is_list": False,
-            "type": "string"
-        },
-        {
-            "name": "channel",
-            "label": "Channel",
-            "entity": "SlackChannel",
-            "prompt": "the channel where a user was kicked from",
-            "is_list": False,
-            "type": "string"
-        },
-        {
-            "name": "user",
-            "label": "Kicked users",
-            "entity": "CommunityUser",
-            "prompt": "the user who was kicked from the channel",
-            "is_list": False,
-            "type": "string"
-        }
-    ]
     EXECUTE_VARIABLES = [
         {
             "name": "channel",
@@ -705,11 +507,3 @@ class SlackKickConversation(GovernableAction):
 
     class Meta:
         permissions = (("can_execute_slackkickconversation", "Can execute slack kick conversation"),)
-
-    def execution_codes(**kwargs):
-        channel = kwargs.get("channel")
-        user = kwargs.get("user")
-        if channel and user:
-            return f"slack.kick_conversation(channel={channel}, user={user})"
-        else:
-            logger.error(f"When generating codes for SlackKickConversation, missing channel or user: {channel}, {user}")

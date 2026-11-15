@@ -17,7 +17,6 @@ django-polymorphic
 django-schema-graph
 django-silk
 django-tables2
-django-vite
 djangorestframework
 ipython
 jsonpickle

@@ -1,9 +1,7 @@
-FROM node:23
-
-RUN corepack enable
-
+FROM node:22-alpine
 WORKDIR /app/frontend
-COPY yarn.lock package.json .yarnrc.yml ./
-RUN --mount=type=cache,target=/root/.yarn YARN_CACHE_FOLDER=/root/.yarn yarn install
-VOLUME /app/frontend/node_modules
-CMD ["yarn", "dev"]
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+EXPOSE 5173
+CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]

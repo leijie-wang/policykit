@@ -1,10 +1,9 @@
-import urllib.parse
 from django.apps import apps
 from django.conf import settings
 from django.conf.urls import include, url
 from django.contrib import admin
-from django.contrib.auth import views
-from django.urls import path
+from django.urls import path, re_path
+from webapi import views as webviews
 from django.views.decorators.csrf import csrf_exempt
 from policyengine import views as policyviews, api_views as policyapiviews
 from policyengine.metagov_app import metagov_handler
@@ -23,43 +22,16 @@ def handle_incoming_webhook(request, plugin_name, community_slug=None, community
 
 
 urlpatterns = [
-    path('login/', views.LoginView.as_view(
-        template_name='policyadmin/login.html',
-        extra_context={
-            'server_url': urllib.parse.quote(settings.SERVER_URL, safe=''),
-            'reddit_client_id': settings.REDDIT_CLIENT_ID,
-        }
-    )),
-    path('connect/', views.LoginView.as_view(
-        template_name='policyadmin/connect.html',
-    )),
-    # path('onboarding/', views.LoginView.as_view(
-    #     template_name='policyadmin/onboarding.html',
-    # )),
-    path('onboarding/', policyviews.onboarding),
+    path('api/app/', include('webapi.urls')),
+    path('login/', webviews.frontend_redirect, {"path": "login"}),
+    path('connect/', webviews.frontend_redirect, {"path": "connect"}),
+    path('onboarding/', webviews.frontend_redirect, {"path": "onboarding"}),
     path('authorize_platform/', policyviews.authorize_platform),
     path('authenticate_user/', policyviews.authenticate_user),
     path('auth/<str:plugin_name>/callback', plugin_auth_callback),
     path('logout/', policyviews.logout, name="logout"),
-    path('main/', policyviews.dashboard, name="dashboard"),
-    path('main/policy/', policyviews.policy_detail, name='policy_detail'),
-    # Preserve existing policy links without restoring the authoring interface.
-    path('main/editor/', policyviews.policy_detail),
-    path('main/selectrole/', policyviews.selectrole),
-    path('main/roleusers/', policyviews.roleusers, name="members"),
-    path('main/roleeditor/', policyviews.roleeditor),
-    path('main/selectpolicy/', policyviews.selectpolicy),
-    path('main/documenteditor/', policyviews.documenteditor),
-    path('main/selectdocument/', policyviews.selectdocument),
-    path('main/actions/', policyviews.actions),
-    path('main/actions/<str:app_name>/<str:codename>', policyviews.propose_action),
     path('main/policyengine/', include('policyengine.urls')),
-    path('main/settings/', policyviews.settings_page, name="settings"),
-    path('main/settings/addintegration', policyviews.add_integration, name="add_integration"),
-    path('main/logs/', policyviews.logs_view, name='logs'),
-
-    # # admin modals
-    # path('main/modal/documenteditor/', policyviews.documenteditor),
+    re_path(r'^main/?(?P<path>.*)$', webviews.legacy_frontend),
 
     path('admin/', admin.site.urls),
 
@@ -75,7 +47,7 @@ urlpatterns = [
     path('<slug:integration>/enable_integration', policyviews.enable_integration),
     path('<slug:integration>/disable_integration', policyviews.disable_integration),
 
-    url(r'^$', policyviews.homepage),
+    path('', webviews.frontend_redirect),
     url('^activity/', include('actstream.urls')),
     # webhook receivers
     path('api/hooks/<slug:plugin_name>', handle_incoming_webhook),

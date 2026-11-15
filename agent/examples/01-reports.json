@@ -1,0 +1,94 @@
+{
+  "id": "report-acknowledgements",
+  "name": "Report acknowledgements",
+  "policy_text": "Acknowledge messages beginning with report: and count received reports. Leave ordinary messages alone.",
+  "script": "def setup(ctx):\n    ctx.on(\"message_posted\", acknowledge_report)\n\ndef acknowledge_report(event, ctx):\n    if event.data.get(\"text\", \"\").lower().startswith(\"report:\"):\n        ctx.store.set(\"reports\", ctx.store.get(\"reports\", 0) + 1)\n        ctx.post_message(event.data[\"channel_id\"], \"Report received. Thank you.\")\n",
+  "scenarios": [
+    {
+      "name": "A report receives an acknowledgement",
+      "community_setup": {
+        "users": [
+          {
+            "id": "U_MEMBER",
+            "name": "Alex",
+            "roles": [
+              "member"
+            ]
+          }
+        ],
+        "channels": [
+          {
+            "id": "C_GENERAL",
+            "name": "general"
+          }
+        ]
+      },
+      "events": [
+        {
+          "type": "message_posted",
+          "actor_id": "U_MEMBER",
+          "data": {
+            "text": "report: an example issue",
+            "channel_id": "C_GENERAL"
+          },
+          "at": 1
+        }
+      ],
+      "assertions": [
+        {
+          "type": "store_equals",
+          "expected": {
+            "key": "reports",
+            "value": 1
+          }
+        },
+        {
+          "type": "message_posted",
+          "expected": {
+            "channel_id": "C_GENERAL",
+            "contains": "Report received"
+          }
+        }
+      ]
+    },
+    {
+      "name": "An ordinary message is ignored",
+      "community_setup": {
+        "users": [
+          {
+            "id": "U_MEMBER",
+            "name": "Alex",
+            "roles": [
+              "member"
+            ]
+          }
+        ],
+        "channels": [
+          {
+            "id": "C_GENERAL",
+            "name": "general"
+          }
+        ]
+      },
+      "events": [
+        {
+          "type": "message_posted",
+          "data": {
+            "text": "Good morning",
+            "channel_id": "C_GENERAL"
+          },
+          "at": 1
+        }
+      ],
+      "assertions": [
+        {
+          "type": "store_equals",
+          "expected": {
+            "key": "reports",
+            "value": null
+          }
+        }
+      ]
+    }
+  ]
+}

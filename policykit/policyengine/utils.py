@@ -164,13 +164,12 @@ def get_action_content_types(app_name: str):
 
     return [ContentType.objects.get_for_model(cls) for cls in get_action_classes(app_name)]
 
-def render_starterkit_view(request, community_id, creator_username):
-    from django.shortcuts import render
+def render_starterkit_view(request, community_id, creator_username=None):
+    from django.conf import settings
+    from django.shortcuts import redirect
     request.session["starterkit_init_community_id"] = community_id
     request.session["starterkit_init_creator_username"] = creator_username
-
-    context = {"starterkits": get_starterkits_info()}
-    return render(request, "policyadmin/init_starterkit.html", context)
+    return redirect(settings.POLICYKIT_FRONTEND_URL.rstrip("/") + "/onboarding")
 
 def get_starterkits_info():
     """

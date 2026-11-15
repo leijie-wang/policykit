@@ -1,12 +1,9 @@
-import "vite/modulepreload-polyfill";
-import "./style.css";
-import { StrictMode, useMemo } from "react";
-import { createRoot } from "react-dom/client";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { RoleManager } from "./pages/Community";
+import { useMemo } from "react";
 
 // dont import SVG files directly because of issue with loading static assets in dev mode
 // BC can't load from insecure URL, proxying dev server is annoying, and can't inline them
-import { queryClient, useData } from "./query";
+import { useData } from "./query";
 
 type MembersRoleSummary = {
   id: number;
@@ -82,15 +79,8 @@ export function Members() {
       </div>
       <div className="lg:p-6 relative">
         <MembersTable />
+        <RoleManager />
       </div>
     </>
   );
 }
-
-createRoot(document.getElementById("--react-members")!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <Members />
-    </QueryClientProvider>
-  </StrictMode>,
-);

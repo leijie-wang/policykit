@@ -18,9 +18,11 @@ async function fetchData(url: string): Promise<any> {
 
 export function useData<T>(url: string, key: string): T | undefined {
   const query = useQuery<T>({
-    queryKey: [key],
+    queryKey: [key, url],
     queryFn: () => fetchData(url),
-    staleTime: Infinity,
+    staleTime: 30_000,
+    throwOnError: true,
+    retry: 1,
     networkMode: "online",
   });
   return query.data;

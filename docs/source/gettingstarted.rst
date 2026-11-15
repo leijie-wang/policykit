@@ -68,67 +68,30 @@ There is an open issue to support logging in without any third-party platform: `
 To log in to PolicyKit, you'll need to install it on a server and set up at least 1 of the auth-enabled integrations.
 
 
-Local Development (with docker)
------------------
+Local Development (separate frontend and backend)
+------------------------------------------------
 
-You can also deploy PolicyKit using Docker.
+This branch uses a standalone React frontend, Django JSON APIs and an internal
+coding-agent service. The older native instructions above and server instructions
+below describe the previous deployment layout. For current local setup, see
+``docs/frontend-backend.md`` in the repository.
 
-1. Make sure to have Docker and Docker Compose installed.
-
-2. Clone the repo, navigate to the root and create a copy of ``policykit/policykit/.env.example`` as ``.env``:
-
-   .. code-block:: shell
-
-        cp policykit/policykit/.env.example .env
-
-3. Create a ngrok account and [claim your free static domain](https://ngrok.com/blog-post/free-static-domains-ngrok-users).
-   Then add your domain and auth token to the ``.env`` file:
+From the repository root, with Python 3.11, Node 22+, PostgreSQL 16/17 and Redis
+installed, and Brian's ``pk-sandbox`` checkout in the adjacent directory:
 
 .. code-block:: shell
 
-        DOMAIN=xyz.ngrok-free.app
-        NGROK_AUTHTOKEN=467...
+    python3 scripts/dev.py setup
+    python3 scripts/dev.py up
 
+Open http://localhost:5173 and choose **Open local playground**. Supplied scripts
+and scenarios work without AWS or platform credentials. Use
+``python3 scripts/dev.py down`` to stop the isolated stack.
 
-4. Next, to create and set up the database run the following commands:
-
-.. code-block:: shell
-
-	docker compose run --rm web python manage.py makemigrations
-        docker compose run --rm web python manage.py migrate
-        docker compose run --rm web python manage.py collectstatic
-
-5. Finally, to run PolicyKit and all its services run:
-
-.. code-block:: shell
-
-	docker compose up
-
-6. Then you can access PolicyKit in the browser at ``http://localhost:8000`` or ``https://<DOMAIN>``.
-
-7. To be able to sign in, follow the steps below for setting up Slack. Use ``https://<DOMAIN>`` as your web address.
-
-8. If you would like to try running with all the assets bunlded, as it is in production, run:
-
-.. code-block:: shell
-
-        docker compose run --rm frontend yarn build
-        env DJANGO_VITE_DEV_MODE=False docker compose up web
-
-If you would like to save the DB:
-
-.. code-block:: shell
-
-        docker compose run --rm postgres env PGPASSWORD=password pg_dump -h postgres -Fc -U user policykit > local_db
-
-And to restore it:
-
-.. code-block:: shell
-
-        docker compose run -T --rm postgres env PGPASSWORD=password pg_restore --clean --create --exit-on-error --no-privileges --no-owner -h postgres -U user --verbose -d postgres  < db_dump
-
-If you have restored a database from a production server and want to pretend you are logged in as a user for testing, you can set the ``FORCE_SLACK_LOGIN`` variable in ``.env`` to the full name of a user
-to force that user to always be logged in.
+A separate-service Docker Compose configuration is also available with
+``docker compose up --build``. It is a local development configuration, has no
+public tunnel, and requires the same adjacent Brian checkout. The native launcher
+is the validated local route; container builds need separate verification.
 
 Running PolicyKit on a Server
 -----------------------------

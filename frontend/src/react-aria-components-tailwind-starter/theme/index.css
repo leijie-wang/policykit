@@ -17,11 +17,11 @@
   --color-grey: #b2bbc3;
   --color-grey-light: #d2d2d2;
 
-  --color-primary-darkest: #2f387b;
-  --color-primary-dark: #4451b2;
-  --color-primary: #7282f9;
-  --color-primary-light: #cdd3ff;
-  --color-primary-lightest: #f2f4ff;
+  --color-primary-darkest: #1c4539;
+  --color-primary-dark: #225b49;
+  --color-primary: #5b8e76;
+  --color-primary-light: #c7ddcf;
+  --color-primary-lightest: #edf4ef;
 
   --color-success-darkest: #254125;
   --color-success-dark: #3b683b;
@@ -42,7 +42,7 @@
   --color-burgundy: #7f0055;
   --color-slack: #4a154b;
 
-  --shadow-focus: 0px 2px 4px 0px #cdd3ff;
+  --shadow-focus: 0px 2px 4px 0px #c7ddcf;
   --shadow-dark: 0px 8px 20px 0px rgba(0, 0, 0, 0.08);
   --shadow-disabled: 0px 0px 4px 0px rgba(39, 39, 39, 0.35);
   --shadow-header: 0px 4px 4px 0px #f1f4f7;

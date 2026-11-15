@@ -1,4 +1,4 @@
-from django.shortcuts import render, redirect
+from django.shortcuts import redirect
 
 from policykit.settings import SERVER_URL
 from integrations.discourse.models import DiscourseCommunity, DiscourseUser
@@ -6,7 +6,7 @@ from integrations.discourse.utils import get_discourse_user_fields
 from policyengine.models import *
 from policyengine.utils import render_starterkit_view
 from django.contrib.auth import login, authenticate
-from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from Crypto.PublicKey import RSA
 from Crypto.Cipher import PKCS1_v1_5
 from Crypto import Random
@@ -22,15 +22,12 @@ logger = logging.getLogger(__name__)
 
 @csrf_exempt
 def configure(request):
-    state = request.GET['state']
+    from django.conf import settings
+    from urllib.parse import urlencode
+    query = urlencode({"state": request.GET.get("state", "policykit_discourse_user_login")})
+    return redirect(settings.POLICYKIT_FRONTEND_URL.rstrip("/") + "/connect/discourse?" + query)
 
-    context = {
-        'state': state
-    }
-
-    return render(request, "policyadmin/configure_discourse.html", context)
-
-@csrf_exempt
+@csrf_protect
 def request_key(request):
     url = request.POST['url']
     state = request.POST['state']

@@ -1,91 +1,79 @@
+# Local playground only. Do not expose this stack to the internet.
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: Dockerfile.local
+  environment: &backend-env
+    DJANGO_SETTINGS_MODULE: policykit.local_settings
+    POLICYKIT_LOCAL_DATABASE_URL: postgres://policykit:local-only@postgres:5432/policykit_local
+    POLICYKIT_LOCAL_BROKER_URL: redis://redis:6379/0
+    POLICYKIT_FRONTEND_URL: http://localhost:5173
+    POLICYKIT_AGENT_URL: http://agent:8001
+    POLICYKIT_AGENT_TOKEN: ${POLICYKIT_AGENT_TOKEN:-local-development-agent-token}
+    POLICYKIT_LOCAL_SECRET: ${POLICYKIT_LOCAL_SECRET:-local-development-only}
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_started
 services:
-  web:
-    build: ./policykit/
-    command: python3 manage.py runserver 0.0.0.0:8000
-    volumes:
-      - .:/app
-    ports:
-      - "8000:8000"
-    env_file: ".env"
-    environment:
-      - CELERY_BROKER_URL=amqp://guest:guest@rabbit:5672/
-      - DATABASE_URL=postgres://user:password@postgres:5432/policykit
-      - DJANGO_SECRET_KEY=supersecretkey
-      - SERVER_URL=https://${DOMAIN}
-      - ALLOWED_HOSTS=*
-      - DJANGO_DEBUG_TOOLBAR=True
-      - DJANGO_VITE_DEV_MODE=${DJANGO_VITE_DEV_MODE:-True}
-      - DJANGO_SILK=True
-      - LOG_FILE=/app/log
+  backend:
+    <<: *backend
+    command: sh -c 'python manage.py migrate --noinput && python manage.py seed_local_demo && python manage.py runserver 0.0.0.0:8000 --noreload'
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/app/session')"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  worker:
+    <<: *backend
+    command: celery -A policykit worker --pool=solo --loglevel=info
     depends_on:
-      - rabbit
-      - postgres
-      - frontend
-
-  # when DJANGO_VITE_DEV_MODE is True, we need to run the vite server
-  # enables HMR while developing the frontend
+      backend:
+        condition: service_healthy
+  beat:
+    <<: *backend
+    command: celery -A policykit beat --loglevel=info --schedule=/tmp/celerybeat
+    depends_on:
+      backend:
+        condition: service_healthy
+  agent:
+    build:
+      context: .
+      dockerfile: Dockerfile.local
+    working_dir: /app/agent
+    command: uvicorn app:app --host 0.0.0.0 --port 8001
+    environment:
+      POLICYKIT_AGENT_TOKEN: ${POLICYKIT_AGENT_TOKEN:-local-development-agent-token}
+      POLICYKIT_SANDBOX_SOURCE: /sandbox
+      POLICYKIT_AGENT_LIVE_ENABLED: "0"
+    volumes:
+      - ${POLICYKIT_SANDBOX_SOURCE:-../pk-sandbox}:/sandbox:ro
   frontend:
-    build: ./frontend/
-    volumes:
-      - .:/app
-    ports:
-      - "5173:5173"
-
-
-  ngrok:
-    image: ngrok/ngrok:latest
-    depends_on:
-      - web
-    command:
-      - "http"
-      - "http://host.docker.internal:8000"
-      - "--domain=${DOMAIN}"
+    build: ./frontend
     environment:
-      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
-
-  celery:
-    build: ./policykit/
-    user: django-user
-    command: "celery -A policykit worker --loglevel=info"
-    volumes:
-      - .:/app
-    env_file: ".env"
-    environment:
-      - CELERY_BROKER_URL=amqp://guest:guest@rabbit:5672/
-      - DATABASE_URL=postgres://user:password@postgres:5432/policykit
+      POLICYKIT_BACKEND_URL: http://backend:8000
+    ports: ["127.0.0.1:5173:5173"]
     depends_on:
-      - rabbit
-      - postgres
-
-  celerybeat:
-    build: ./policykit/
-    user: django-user
-    command: "celery -A policykit beat --loglevel=info"
-    env_file: ".env"
-    volumes:
-      - .:/app
-    environment:
-      - CELERY_BROKER_URL=amqp://guest:guest@rabbit:5672/
-      - DATABASE_URL=postgres://user:password@postgres:5432/policykit
-    depends_on:
-      - rabbit
-      - postgres
-
-  rabbit:
-    image: rabbitmq:3-management
-    ports:
-      - 5672:5672
-      - 15672:15672
-
+      backend:
+        condition: service_healthy
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes: ["redis-local:/data"]
   postgres:
     image: postgres:16-alpine
     environment:
-      - POSTGRES_DB=policykit
-      - POSTGRES_USER=user
-      - POSTGRES_PASSWORD=password
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
+      POSTGRES_DB: policykit_local
+      POSTGRES_USER: policykit
+      POSTGRES_PASSWORD: local-only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U policykit -d policykit_local"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes: ["postgres-local:/var/lib/postgresql/data"]
 volumes:
-  postgres-data:
+  postgres-local:
+  redis-local:

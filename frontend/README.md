@@ -1,50 +1,23 @@
-# React + TypeScript + Vite
+# PolicyKit frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Standalone React + TypeScript + Vite application. Kevin's existing React screens
+are components in one routed app; Django supplies JSON and does not mount them
+inside templates. `src/App.tsx` owns navigation; `src/pages/` contains policy
+review, the agent workbench and community setup. API calls use session cookies
+and CSRF through the Vite proxy.
 
-Currently, two official plugins are available:
+Start the full local system with `python3 scripts/dev.py setup` then
+`python3 scripts/dev.py up` from the repository root. Open
+http://localhost:5173 and choose **Open local playground**.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+For frontend-only development, keep the backend running and use `npm ci` followed
+by `npm run dev` here. `POLICYKIT_BACKEND_URL` changes the proxy target (default
+`http://127.0.0.1:8000`). Do not put provider secrets in frontend variables.
 
-## Expanding the ESLint configuration
+- `npm run build`: TypeScript check and production assets in `dist/`.
+- `npm run preview`: locally serve the built app with the API proxy.
+- `npm run test:e2e`: Playwright tests against the running local playground.
+  Install Chromium first with `npx playwright install chromium`.
 
-If you are developing a production application, we recommend updating the configuration to enable type aware lint rules:
-
-- Configure the top-level `parserOptions` property like this:
-
-```js
-export default tseslint.config({
-  languageOptions: {
-    // other options...
-    parserOptions: {
-      project: ["./tsconfig.node.json", "./tsconfig.app.json"],
-      tsconfigRootDir: import.meta.dirname,
-    },
-  },
-});
-```
-
-- Replace `tseslint.configs.recommended` to `tseslint.configs.recommendedTypeChecked` or `tseslint.configs.strictTypeChecked`
-- Optionally add `...tseslint.configs.stylisticTypeChecked`
-- Install [eslint-plugin-react](https://github.com/jsx-eslint/eslint-plugin-react) and update the config:
-
-```js
-// eslint.config.js
-import react from "eslint-plugin-react";
-
-export default tseslint.config({
-  // Set the react version
-  settings: { react: { version: "18.3" } },
-  plugins: {
-    // Add the react plugin
-    react,
-  },
-  rules: {
-    // other rules...
-    // Enable its recommended rules
-    ...react.configs.recommended.rules,
-    ...react.configs["jsx-runtime"].rules,
-  },
-});
-```
+See [the architecture and local setup guide](../docs/frontend-backend.md) for
+service boundaries, sample policies, backend configuration and known limits.

@@ -24,13 +24,14 @@ class MembersAPITestCase(APITestCase):
         response = self.client.get('/api/members')
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["members"]), 1)
 
-        user_0 = response.data[0]
+        user_0 = response.data["members"][0]
         self.assertEqual(user_0['id'], self.user.id)
         self.assertEqual(user_0['name'], 'user1')
-        self.assertEqual(len(user_0['roles']), 1)
-        self.assertEqual(user_0['roles'][0]['name'], 'fake role')
+        roles = [r for r in response.data["roles"] if user_0["id"] in r["user_ids"]]
+        self.assertEqual(len(roles), 1)
+        self.assertEqual(roles[0]["name"], "fake role")
 
     def test_put_members_can_add_member_roles(self):
         self.client.force_login(user=self.user, backend="integrations.slack.auth_backends.SlackBackend")
@@ -49,16 +50,16 @@ class MembersAPITestCase(APITestCase):
 
         # then the new roles appear in the member list
         test_resp = self.client.get('/api/members')
-        self.assertEqual(len(test_resp.data), 3)
+        self.assertEqual(len(test_resp.data["members"]), 3)
 
-        user_2_resp = next(u for u in test_resp.data if u['id'] == user_2.pk)
+        user_2_resp = next(u for u in test_resp.data["members"] if u['id'] == user_2.pk)
         self.assertIsNotNone(user_2_resp)
-        user_2_role_ids = [r['id'] for r in user_2_resp['roles']]
+        user_2_role_ids = [r['id'] for r in test_resp.data['roles'] if user_2.pk in r['user_ids']]
         self.assertTrue(set(user_2_role_ids).issuperset({role.id}))
 
-        user_3_resp = next(u for u in test_resp.data if u['id'] == user_3.pk)
+        user_3_resp = next(u for u in test_resp.data["members"] if u['id'] == user_3.pk)
         self.assertIsNotNone(user_3_resp)
-        user_3_role_ids = [r['id'] for r in user_3_resp['roles']]
+        user_3_role_ids = [r['id'] for r in test_resp.data['roles'] if user_3.pk in r['user_ids']]
         self.assertTrue(set(user_3_role_ids).issuperset({role.id}))
 
     def test_put_members_can_remove_member_roles(self):
@@ -86,16 +87,16 @@ class MembersAPITestCase(APITestCase):
 
         # then the new roles no longer appear in the member list
         test_resp = self.client.get('/api/members')
-        self.assertEqual(len(test_resp.data), 3)
+        self.assertEqual(len(test_resp.data["members"]), 3)
 
-        user_2_resp = next(u for u in test_resp.data if u['id'] == user_2.pk)
+        user_2_resp = next(u for u in test_resp.data["members"] if u['id'] == user_2.pk)
         self.assertIsNotNone(user_2_resp)
-        user_2_role_ids = [r['id'] for r in user_2_resp['roles']]
+        user_2_role_ids = [r['id'] for r in test_resp.data['roles'] if user_2.pk in r['user_ids']]
         self.assertTrue(set(user_2_role_ids).isdisjoint({role.id}))
 
-        user_3_resp = next(u for u in test_resp.data if u['id'] == user_3.pk)
+        user_3_resp = next(u for u in test_resp.data["members"] if u['id'] == user_3.pk)
         self.assertIsNotNone(user_3_resp)
-        user_3_role_ids = [r['id'] for r in user_3_resp['roles']]
+        user_3_role_ids = [r['id'] for r in test_resp.data['roles'] if user_3.pk in r['user_ids']]
         self.assertTrue(set(user_3_role_ids).isdisjoint({role.id}))
 
     def test_put_members_responds_400_on_invalid_body(self):
@@ -165,7 +166,7 @@ class DashboardAPITestCase(APITestCase):
         self.assertEqual(body['roles'][0]['number_of_members'], 1)
         self.assertEqual(len(body['platform_policies']), 0)
         self.assertEqual(len(body['constitution_policies']), 0)
-        self.assertEqual(len(body['proposals']), 0)
+        self.assertEqual(len((body['pending_proposals'] + body['completed_proposals'])), 0)
         self.assertEqual(len(body['community_docs']), 0)
 
     def test_get_dashboard_renders_platform_policy(self):
@@ -219,10 +220,10 @@ class DashboardAPITestCase(APITestCase):
         self.assertEqual(response.status_code, 200)
         body = response.data
         
-        self.assertEqual(len(body['proposals']), 1)
-        self.assertEqual(body['proposals'][0]['status'], 'passed')
-        self.assertEqual(body['proposals'][0]['is_vote_closed'], True)
-        self.assertEqual(body['proposals'][0]['action']['action_type'], 'policykitadduserrole')
+        self.assertEqual(len((body['pending_proposals'] + body['completed_proposals'])), 1)
+        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['status'], 'passed')
+        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['is_vote_closed'], True)
+        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['action']['action_type'], 'policykitadduserrole')
 
         self.assertEqual(body['roles'][0]['number_of_members'], 2)
 
@@ -239,10 +240,10 @@ class DashboardAPITestCase(APITestCase):
         self.assertEqual(response.status_code, 200)
         body = response.data
         
-        self.assertEqual(len(body['proposals']), 1)
-        self.assertEqual(body['proposals'][0]['status'], 'proposed')
-        self.assertEqual(body['proposals'][0]['is_vote_closed'], False)
-        self.assertEqual(body['proposals'][0]['action']['action_type'], 'policykitadduserrole')
+        self.assertEqual(len((body['pending_proposals'] + body['completed_proposals'])), 1)
+        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['status'], 'proposed')
+        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['is_vote_closed'], False)
+        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['action']['action_type'], 'policykitadduserrole')
 
     def test_get_dashboard_renders_failed_proposal(self):
         self.client.force_login(user=self.user, backend="integrations.slack.auth_backends.SlackBackend")
@@ -257,10 +258,10 @@ class DashboardAPITestCase(APITestCase):
         self.assertEqual(response.status_code, 200)
         body = response.data
         
-        self.assertEqual(len(body['proposals']), 1)
-        self.assertEqual(body['proposals'][0]['status'], 'failed')
-        self.assertEqual(body['proposals'][0]['is_vote_closed'], True)
-        self.assertEqual(body['proposals'][0]['action']['action_type'], 'policykitadduserrole')
+        self.assertEqual(len((body['pending_proposals'] + body['completed_proposals'])), 1)
+        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['status'], 'failed')
+        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['is_vote_closed'], True)
+        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['action']['action_type'], 'policykitadduserrole')
 
     def test_get_dashboard_renders_community_doc(self):
         self.client.force_login(user=self.user, backend="integrations.slack.auth_backends.SlackBackend")

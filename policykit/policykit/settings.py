@@ -33,7 +33,6 @@ env = environ.Env(
     SENTRY_SERVER_DSN=(str, None),
     SENTRY_CLIENT_SCRIPT=(str, None),
     DJANGO_DEBUG_TOOLBAR=(bool, False),
-    DJANGO_VITE_DEV_MODE=(bool, False),
     DJANGO_SILK=(bool, False),
     FORCE_SLACK_LOGIN=(str, None),
     DDTRACE=(bool, False),
@@ -54,7 +53,6 @@ SENTRY_SERVER_DSN = env("SENTRY_SERVER_DSN")
 SENTRY_CLIENT_SCRIPT = env("SENTRY_CLIENT_SCRIPT")
 LOGIN_URL = "/login"
 DEBUG_TOOLBAR = env("DJANGO_DEBUG_TOOLBAR")
-DJANGO_VITE_DEV_MODE = env("DJANGO_VITE_DEV_MODE")
 DJANGO_SILK = env("DJANGO_SILK")
 FORCE_SLACK_LOGIN = env("FORCE_SLACK_LOGIN")
 DDTRACE = env("DDTRACE")
@@ -113,11 +111,17 @@ INSTALLED_APPS = [
     'metagov.core',
     'policyengine',
     'constitution',
+    'webapi',
     'pattern_library',
     "rest_framework",
-    "django_vite",
     "silk"
 ] + INTEGRATIONS
+
+# The browser application is served independently from Django.
+POLICYKIT_FRONTEND_URL = os.environ.get("POLICYKIT_FRONTEND_URL", "http://localhost:5173")
+POLICYKIT_AGENT_URL = os.environ.get("POLICYKIT_AGENT_URL", "http://127.0.0.1:8001")
+POLICYKIT_AGENT_TOKEN = os.environ.get("POLICYKIT_AGENT_TOKEN", "")
+POLICYKIT_LOCAL_DEMO = False
 
 SITE_ID = 1
 
@@ -367,19 +371,6 @@ if DEBUG_TOOLBAR:
     }
 
 # server_url_parsed = urllib.parse.urlparse(SERVER_URL)
-
-DJANGO_VITE = {
-  "default": {
-    "static_url_prefix": "bundler",
-    "manifest_path": os.path.join(BASE_DIR, '../frontend/assets/manifest.json'),
-    "dev_mode": DJANGO_VITE_DEV_MODE,
-  }
-}
-
-
-STATICFILES_DIRS = [
-    ('bundler', os.path.join(BASE_DIR, '../frontend/assets')),
-]
 
 SILKY_PYTHON_PROFILER = True
 SILKY_PYTHON_PROFILER_BINARY = True

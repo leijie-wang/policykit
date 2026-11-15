@@ -10,10 +10,10 @@ class RemovePikaMigrationTests(TransactionTestCase):
     def test_upgrade_preserves_executable_policies_and_script_state(self):
         executor = MigrationExecutor(connection)
         latest = executor.loader.graph.leaf_nodes()
-        before = [(app, name) for app, name in latest if app != "policyengine"]
+        before = [(app, name) for app, name in latest if app not in ("policyengine", "webapi")]
         before.append(("policyengine", "0028_basepolicy"))
         try:
-            executor.migrate(before)
+            executor.migrate(before + [("webapi", None)])
             apps = executor.loader.project_state(before).apps
             community = apps.get_model("policyengine", "Community").objects.create()
             action_type = apps.get_model("policyengine", "ActionType").objects.create(codename="slackpostmessage")

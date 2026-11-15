@@ -8,7 +8,14 @@ PolicyKit currently supports governance-authoring on Slack, Reddit, and Discours
 
 ## Installing and Developing PolicyKit
 
-See the PolicyKit Read The Docs for [installation instructions](https://policykit.readthedocs.io/en/latest/gettingstarted.html).
+This branch has a standalone React frontend, a Django API backend, and an internal service for Brian’s coding agent. Start the local playground with:
+
+```sh
+python3 scripts/dev.py setup
+python3 scripts/dev.py up
+```
+
+Open **http://localhost:5173** and choose **Open local playground**. See [frontend/backend architecture and setup](docs/frontend-backend.md) for prerequisites, sample policies, service controls, and optional backend generation configuration. The published installation guide predates this separation.
 
 The Pika form-based authoring system has been retired. See [Pika retirement](docs/pika-retirement.md) for the removal scope, migration behavior, and retained policy execution APIs.
 

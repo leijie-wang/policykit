@@ -1,27 +1,5 @@
-import "vite/modulepreload-polyfill";
-import "./style.css";
-import { StrictMode, useState } from "react";
-import { createRoot } from "react-dom/client";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { queryClient, useData } from "./query";
-
-type Integration = {
-  name: string;
-  config: [string, string][];
-  webhook_url?: string;
-  description?: string;
-  image_url?: string;
-  id?: string;
-};
-
-type SettingsData = {
-  enabled_integrations: [string, Integration][];
-  disabled_integrations: [string, Integration][];
-};
-
-function useSettingsData(): SettingsData | undefined {
-  return useData<SettingsData>("/api/settings", "settings");
-}
+import { useState } from "react";
+import { IntegrationsPanel } from "./pages/Community";
 
 type TabKey = "About" | "Integrations";
 
@@ -98,53 +76,6 @@ function AboutTab() {
   );
 }
 
-function IntegrationsTab() {
-  const data = useSettingsData();
-
-  if (!data) {
-    return (
-      <div className="flex flex-col items-center justify-center gap-4 h-32 mt-8">
-        <p className="text-grey-dark">Loading...</p>
-      </div>
-    );
-  }
-
-  return (
-    <section className="mt-8">
-      <div className="flex justify-between items-center mb-8">
-        <h2 className="h3">Integrations</h2>
-        <a href="/main/settings/addintegration" className="button primary medium">
-          Add Integration
-        </a>
-      </div>
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-        {data.enabled_integrations.length === 0 ? (
-          <p className="text-grey-dark col-span-full">No integrations enabled.</p>
-        ) : (
-          data.enabled_integrations.map(([name, integration]) => (
-            <div key={name} className="px-6 py-4 border-2 border-gray-200 rounded-lg bg-white">
-              <h3 className="h5 font-medium mb-2">{name}</h3>
-              {integration.description && (
-                <p className="text-grey-dark text-sm mb-4">{integration.description}</p>
-              )}
-              {integration.config && integration.config.length > 0 && (
-                <div className="space-y-2">
-                  {integration.config.map(([key, value]) => (
-                    <div key={key} className="text-sm">
-                      <span className="font-medium text-grey-darkest">{key}: </span>
-                      <span className="text-grey-dark">{value}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))
-        )}
-      </div>
-    </section>
-  );
-}
-
 export function Settings() {
   const [currentTab, setCurrentTab] = useState<TabKey>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -182,16 +113,8 @@ export function Settings() {
       </div>
       <div className="px-6 lg:px-8 pb-16">
         {currentTab === 'About' && <AboutTab />}
-        {currentTab === 'Integrations' && <IntegrationsTab />}
+        {currentTab === 'Integrations' && <IntegrationsPanel />}
       </div>
     </>
   );
 }
-
-createRoot(document.getElementById("--react-settings")!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <Settings />
-    </QueryClientProvider>
-  </StrictMode>,
-);

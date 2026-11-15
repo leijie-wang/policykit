@@ -1,0 +1,104 @@
+{
+  "id": "moderator-announcements",
+  "name": "Moderator announcements",
+  "policy_text": "Pin announcements posted by moderators. Do not pin announcements from regular members.",
+  "script": "def setup(ctx):\n    ctx.on(\"message_posted\", pin_announcement)\n\ndef pin_announcement(event, ctx):\n    user = ctx.get_user(event.actor_id)\n    if user and \"moderator\" in user.roles:\n        if event.data.get(\"text\", \"\").startswith(\"Announcement:\"):\n            action = ctx.emit_action(\"pin_message\", channel_id=event.data[\"channel_id\"], message_id=event.data[\"message_id\"])\n            ctx.execute_action(action)\n",
+  "scenarios": [
+    {
+      "name": "Moderator announcement is pinned",
+      "community_setup": {
+        "users": [
+          {
+            "id": "U_MOD",
+            "name": "Sam",
+            "roles": [
+              "moderator"
+            ]
+          },
+          {
+            "id": "U_MEMBER",
+            "name": "Alex",
+            "roles": [
+              "member"
+            ]
+          }
+        ],
+        "channels": [
+          {
+            "id": "C_GENERAL",
+            "name": "general"
+          }
+        ]
+      },
+      "events": [
+        {
+          "type": "message_posted",
+          "actor_id": "U_MOD",
+          "data": {
+            "text": "Announcement: community meeting",
+            "channel_id": "C_GENERAL",
+            "message_id": "M1"
+          },
+          "at": 1
+        }
+      ],
+      "assertions": [
+        {
+          "type": "action_count",
+          "expected": {
+            "action_type": "pin_message",
+            "count": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "Member announcement is not pinned",
+      "community_setup": {
+        "users": [
+          {
+            "id": "U_MOD",
+            "name": "Sam",
+            "roles": [
+              "moderator"
+            ]
+          },
+          {
+            "id": "U_MEMBER",
+            "name": "Alex",
+            "roles": [
+              "member"
+            ]
+          }
+        ],
+        "channels": [
+          {
+            "id": "C_GENERAL",
+            "name": "general"
+          }
+        ]
+      },
+      "events": [
+        {
+          "type": "message_posted",
+          "actor_id": "U_MEMBER",
+          "data": {
+            "text": "Announcement: community meeting",
+            "channel_id": "C_GENERAL",
+            "message_id": "M1"
+          },
+          "at": 1
+        }
+      ],
+      "assertions": [
+        {
+          "type": "action_count",
+          "expected": {
+            "action_type": "pin_message",
+            "count": 0
+          }
+        }
+      ]
+    }
+  ]
+}

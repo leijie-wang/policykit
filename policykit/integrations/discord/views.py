@@ -3,7 +3,7 @@ import requests
 
 from django.conf import settings
 from django.contrib.auth import authenticate, login
-from django.shortcuts import redirect, render
+from django.shortcuts import redirect
 from integrations.discord.models import (
     DiscordCommunity,
     DISCORD_SLASH_COMMAND_NAME,
@@ -52,7 +52,9 @@ def discord_login(request):
         # If user has more than one PK-integrated Discord guild, bring user to screen to select which guild's dashboard to login to
         request.session["user_id"] = user_id
         request.session["user_token"] = user_token
-        return render(request, "policyadmin/configure_discord.html", {"integrated_guilds": guilds})
+        from django.conf import settings
+        request.session["discord_connection_choices"] = guilds
+        return redirect(settings.POLICYKIT_FRONTEND_URL.rstrip("/") + "/connect/discord")
 
     # Note: this is not always an accurate error message.
     return redirect("/login?error=policykit_not_yet_installed_to_that_community")
@@ -64,6 +66,9 @@ def login_selected_guild(request):
     This only applies for users that have multiple guilds set up with PolicyKit.
     """
     guild_id = request.POST["guild_id"]
+    if guild_id not in [str(choice[0]) for choice in request.session.get("discord_connection_choices", [])]:
+        from django.http import HttpResponseForbidden
+        return HttpResponseForbidden("Choose a community from the authorized list")
     if not guild_id:
         return redirect("/login?error=guild_id_missing")
 

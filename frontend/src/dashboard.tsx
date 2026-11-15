@@ -1,9 +1,7 @@
-import "vite/modulepreload-polyfill";
 
-import "./style.css";
-import { JSX, StrictMode, useCallback, useContext, useState } from "react";
-import { createRoot } from "react-dom/client";
-import { QueryClientProvider, useMutation } from "@tanstack/react-query";
+import { Link, useNavigate } from "react-router-dom";
+import { JSX, useCallback, useContext, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 
 // dont import SVG files directly because of issue with loading static assets in dev mode
 // BC can't load from insecure URL, proxying dev server is annoying, and can't inline them
@@ -98,20 +96,19 @@ export function Welcome() {
   return (
     <section className="px-8 py-7 bg-primary-lightest rounded-lg">
       <div className="flex items-center justify-between mb-8">
-        <h2 className="h4 ">Welcome to {name}'s governance dashboard</h2>
-        <button onClick={hide}>
+        <h2 className="h4 ">Welcome to {name}</h2>
+        <button onClick={hide} aria-label="Dismiss welcome">
           <CancelIcon className="stroke-primary-dark" />
         </button>
       </div>
       <p className="mb-6">
-        If you have any questions or need help getting started, don't hesitate
-        to reach out. We're here to help you build and evolve a thriving online
-        community.
+        Review your community’s policies and decisions, or open the workbench
+        to try a rule against sample scenarios.
       </p>
       <div className="flex justify-end ">
-        <a href="#" className="button primary medium">
-          Share your feedback
-        </a>
+        <Link to="/workbench" className="button primary medium">
+          Explore the workbench
+        </Link>
       </div>
     </section>
   );
@@ -290,7 +287,7 @@ export function Policies({
             title: policy.name,
             description: policy.description,
             details: <></>,
-            url: `/main/policy/?policy=${policy.id}`,
+            url: `/policies/${policy.id}`,
           }))}
         />
       );
@@ -317,13 +314,14 @@ type DashboardTableRow = {
 };
 
 export function DashboardTable({ rows }: { rows: DashboardTableRow[] }) {
+  const navigate = useNavigate();
   return (
     <table className="table-auto">
       <tbody>
         {rows.map((row, i) => (
           <tr
             key={i}
-            onClick={row?.onClick ? row.onClick : (row?.url ? () => window.location.assign(row.url!) : undefined)}
+            onClick={row?.onClick ? row.onClick : (row?.url ? () => navigate(row.url!) : undefined)}
             className={`border-t border-background-focus ${row?.onClick || row?.url ? "cursor-pointer hover:bg-background-light transition-colors" : ""}`}
         >
 
@@ -474,11 +472,3 @@ export function Dashboard() {
     </>
   );
 }
-
-createRoot(document.getElementById("--react-dashboard")!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <Dashboard />
-    </QueryClientProvider>
-  </StrictMode>,
-);

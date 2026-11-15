@@ -1,10 +1,5 @@
-import "vite/modulepreload-polyfill";
-import "./style.css";
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { QueryClientProvider } from "@tanstack/react-query";
 
-import { queryClient, useData } from "./query";
+import { useData } from "./query";
 
 type LogEntry = {
   id: number;
@@ -104,11 +99,3 @@ export function Logs() {
     </>
   );
 }
-
-createRoot(document.getElementById("--react-logs")!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <Logs />
-    </QueryClientProvider>
-  </StrictMode>,
-);

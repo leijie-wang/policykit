@@ -42,6 +42,10 @@ class ActionSummarySerializer(serializers.Serializer):
     action_type = serializers.CharField()
     description = serializers.CharField()
 
+    def to_representation(self, instance):
+        # select_related returns a BaseAction; render its actual platform subtype.
+        return super().to_representation(instance.get_real_instance())
+
 class InitiatorSummarySerializer(serializers.Serializer):
     id = serializers.IntegerField()
     readable_name = serializers.CharField()

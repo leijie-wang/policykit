@@ -1,27 +1,30 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react-swc";
-import tailwindcss from '@tailwindcss/vite'
+import tailwindcss from "@tailwindcss/vite";
 
-// https://vite.dev/config/
-export default defineConfig({
-  // Same as STATIC_URL
-  base: "/static/bundler/",
-  plugins: [react(), tailwindcss()],
-  server: {
-    host: true,
-    cors: true
-  },
-  build: {
-    manifest: "manifest.json",
-    outDir: "./assets",
-    rollupOptions: {
-      input: {
-        dashboard: "/src/dashboard.tsx",
-        members: "/src/members.tsx",
-        logs: "/src/logs.tsx",
-        settings: "/src/settings.tsx",
-        style: "/src/style.css",
-      },
-    },
-  }
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, ".", "");
+  const backend = env.POLICYKIT_BACKEND_URL || "http://127.0.0.1:8000";
+  const proxy = Object.fromEntries(
+    [
+      "/api",
+      "/main",
+      "/logout",
+      "/auth",
+      "/authenticate_user",
+      "/authorize_platform",
+      "/slack",
+      "/discord",
+      "/reddit",
+      "/discourse",
+      "/github",
+      "/opencollective",
+    ].map((path) => [path, { target: backend, changeOrigin: true }]),
+  );
+  return {
+    plugins: [react(), tailwindcss()],
+    server: { host: "127.0.0.1", port: 5173, strictPort: true, proxy },
+    preview: { host: "127.0.0.1", port: 5173, strictPort: true, proxy },
+    build: { outDir: "dist" },
+  };
 });

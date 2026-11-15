@@ -1,0 +1,46 @@
+import { csrfHeaders } from "./csrf";
+
+export async function api<T>(
+  url: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const response = await fetch(url, {
+    ...options,
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      ...csrfHeaders(),
+      ...options.headers,
+    },
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(
+      typeof body === "string"
+        ? body
+        : body.detail || body.error || `Request failed (${response.status})`,
+    );
+  }
+  return body as T;
+}
+
+export type Session = {
+  authenticated: boolean;
+  local_demo: boolean;
+  csrf_token: string;
+  user?: { id: number; name: string; is_admin: boolean };
+  community?: { id: number; name: string };
+};
+
+export type PolicyRecord = {
+  id: number;
+  name: string;
+  description: string | null;
+  kind: string;
+  runtime: string;
+  is_active: boolean;
+  script_code?: string;
+  code_blocks?: Record<string, string>;
+  handlers?: Record<string, string[]>;
+  store?: Record<string, unknown>;
+};

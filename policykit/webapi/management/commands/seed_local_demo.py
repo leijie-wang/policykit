@@ -3,7 +3,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from integrations.slack.models import SlackCommunity, SlackUser
-from policyengine.models import ActionType, CommunityDoc, CommunityRole, GeneratedPolicy, Policy
+from policyengine.models import ActionType, CommunityDoc, CommunityRole, Policy
 from policyengine.script_runtime import install_script_policy
 from webapi.demo import LocalDemoAdapter, SAMPLE_POLICIES, TEAM_ID, USERNAME, replay_event, require_demo
 
@@ -33,18 +33,19 @@ class Command(BaseCommand):
             member, _ = SlackUser.objects.get_or_create(username=username, community=platform,
                                                        defaults={"readable_name": name})
             role.user_set.add(member)
-        Policy.objects.get_or_create(
+        constitution, created = Policy.objects.get_or_create(
             community=community, kind="constitution", name="Local community changes",
             defaults={"description": "Allow proposed community changes in this local demo.",
-                      "filter": "return True", "initialize": "pass", "check": "return PASSED",
-                      "notify": "pass", "success": "pass", "fail": "pass"},
+                      "script_code": 'def setup(ctx):\n    ctx.on("*", decide)\n\ndef decide(event, ctx):\n    ctx.approve()\n'},
         )
+        if created or not constitution.initialized:
+            install_script_policy(constitution, platform=LocalDemoAdapter())
         CommunityDoc.objects.get_or_create(
             community=community, name="Welcome to the playground",
             defaults={"text": "Try a sample policy, replay a message, or test a script in the workbench. This community has no live platform connection."},
         )
         for sample in SAMPLE_POLICIES:
-            policy, created = GeneratedPolicy.objects.get_or_create(
+            policy, created = Policy.objects.get_or_create(
                 community=community, name=sample["name"],
                 defaults={**sample, "kind": "trigger"},
             )

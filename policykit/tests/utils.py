@@ -2,27 +2,15 @@ from django.contrib.auth.models import Permission
 from integrations.slack.models import SlackCommunity, SlackUser
 from policyengine.models import CommunityRole
 
-ALL_ACTIONS_PASS = {
-    "filter": "return True",
-    "initialize": "pass",
-    "notify": "pass",
-    "check": "return PASSED",
-    "success": "pass",
-    "fail": "pass",
-    "name": "all actions pass",
-}
+def decision_policy(decision):
+    body = f'ctx.{decision}()' if decision else 'pass'
+    return {"name": f"all actions {decision or 'pending'}", "initialized": True,
+            "handler_registry": {"*": ["decide"]},
+            "script_code": f'def setup(ctx):\n    ctx.on("*", decide)\n\ndef decide(event, ctx):\n    {body}\n'}
 
-ALL_ACTIONS_PROPOSED = {
-    **ALL_ACTIONS_PASS,
-    "check": "return PROPOSED",
-    "name": "all actions proposed",
-}
-
-ALL_ACTIONS_FAIL = {
-    **ALL_ACTIONS_PASS,
-    "check": "return FAILED",
-    "name": "all actions fail",
-}
+ALL_ACTIONS_PASS = {**decision_policy('approve'), "name": "all actions pass"}
+ALL_ACTIONS_PROPOSED = decision_policy(None)
+ALL_ACTIONS_FAIL = decision_policy('reject')
 
 
 def create_no_platform_community():

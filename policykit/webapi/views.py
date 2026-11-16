@@ -11,7 +11,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
-from policyengine.models import BasePolicy, GeneratedPolicy, Policy
+from policyengine.models import Policy
 from webapi.models import PolicyAuthoringState
 from coding_agent.authoring.schema import validate_state
 
@@ -65,17 +65,13 @@ def sign_out(request):
 def policy_data(policy, detail=False):
     data = {"id": policy.pk, "name": policy.name, "description": policy.description,
             "kind": policy.kind, "is_active": policy.is_active,
-            "runtime": "policykit-script-v1" if isinstance(policy, GeneratedPolicy) else "staged",
-            "modified_at": policy.modified_at}
+            "runtime": "policykit-script-v1", "modified_at": policy.modified_at}
     if detail:
-        data["authoring"] = PolicyAuthoringState.objects.filter(policy=policy).values_list("data", flat=True).first()
-        if isinstance(policy, GeneratedPolicy):
-            data.update({"script_code": policy.script_code, "initialized": policy.initialized,
-                         "handlers": policy.handler_registry,
-                         "store": dict(policy.store_entries.values_list("key", "value"))})
-        else:
-            data["code_blocks"] = {stage: getattr(policy, stage) for stage in
-                                   ("filter", "initialize", "check", "notify", "success", "fail")}
+        data.update({"authoring": PolicyAuthoringState.objects.filter(policy=policy).values_list("data", flat=True).first(),
+                     "script_code": policy.script_code, "initialized": policy.initialized,
+                     "handlers": policy.handler_registry,
+                     "store": dict(policy.store_entries.values_list("key", "value")),
+                     "needs_rewrite": not bool(policy.script_code.strip())})
     return data
 
 
@@ -85,14 +81,14 @@ def draft_fields(data):
     name = data.get("name", "")
     description = data.get("description", "")
     code = data.get("script_code", "")
-    kind = data.get("kind", BasePolicy.PLATFORM)
+    kind = data.get("kind", Policy.PLATFORM)
     if "authoring" in data:
         validate_state(data["authoring"])
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
         raise ValidationError("Enter a policy name of 1–100 characters")
     if not isinstance(description, str) or len(description) > 10000:
         raise ValidationError("Description must be at most 10,000 characters")
-    if kind not in dict(BasePolicy.POLICY_KIND):
+    if kind not in dict(Policy.POLICY_KIND):
         raise ValidationError("Choose a valid policy kind")
     if not isinstance(code, str) or not code.strip() or len(code) > 100000:
         raise ValidationError("Enter script code of 1–100,000 characters")
@@ -112,23 +108,23 @@ def policies(request):
     if request.method == "POST":
         require_admin(request)
         # Saving a draft must never execute setup or contact a platform.
-        policy = GeneratedPolicy.objects.create(community=community_for(request),
+        policy = Policy.objects.create(community=community_for(request),
                                                 is_active=False, initialized=False,
                                                 **draft_fields(request.data))
         if "authoring" in request.data:
             PolicyAuthoringState.objects.create(policy=policy, data=request.data["authoring"])
         return Response(policy_data(policy, detail=True), status=201)
-    return Response([policy_data(p) for p in BasePolicy.objects.filter(community=community_for(request)).order_by("name")])
+    return Response([policy_data(p) for p in Policy.objects.filter(community=community_for(request)).order_by("name")])
 
 
 @api_view(["GET", "PUT"])
 @permission_classes([IsAuthenticated])
 @transaction.atomic
 def policy_detail(request, policy_id):
-    policy = get_object_or_404(BasePolicy, pk=policy_id, community=community_for(request))
+    policy = get_object_or_404(Policy, pk=policy_id, community=community_for(request))
     if request.method == "PUT":
         require_admin(request)
-        if not isinstance(policy, GeneratedPolicy) or policy.initialized or policy.is_active:
+        if policy.initialized or policy.is_active:
             raise ValidationError("Only an uninstalled bot-script draft can be edited here")
         for key, value in draft_fields(request.data).items():
             setattr(policy, key, value)
@@ -143,11 +139,11 @@ def policy_detail(request, policy_id):
 @transaction.atomic
 def policy_lifecycle(request, policy_id):
     from constitution import models
-    policy = get_object_or_404(BasePolicy, pk=policy_id, community=community_for(request))
+    policy = get_object_or_404(Policy, pk=policy_id, community=community_for(request))
     operation = request.data.get("operation")
     if operation not in ("remove", "recover"):
         raise ValidationError("Choose remove or recover")
-    if operation == "recover" and isinstance(policy, GeneratedPolicy) and not policy.initialized:
+    if operation == "recover" and not policy.initialized:
         raise ValidationError("This draft must be installed before it can be activated")
     action_cls = getattr(models, f"Policykit{operation.capitalize()}{policy.kind.capitalize()}Policy")
     user = get_user(request)
@@ -162,7 +158,7 @@ def policy_lifecycle(request, policy_id):
 def demo_event(request):
     from webapi.demo import replay_event
     require_admin(request)
-    policy = get_object_or_404(GeneratedPolicy, pk=request.data.get("policy_id"), community=community_for(request))
+    policy = get_object_or_404(Policy, pk=request.data.get("policy_id"), community=community_for(request))
     text = request.data.get("text")
     if not isinstance(text, str) or not text.strip() or len(text) > 10000:
         raise ValidationError("Enter a message of 1–10,000 characters")
@@ -182,6 +178,9 @@ def legacy_frontend(request, path=""):
               "selectpolicy": "policies", "policy": "policies", "editor": "policies",
               "logs": "logs", "settings": "settings", "actions": "actions"}
     page = path.strip("/").split("/")[0]
+    if page and page not in routes:
+        from django.http import Http404
+        raise Http404("This legacy route has been removed")
     target = routes.get(page, "")
     if page in ("policy", "editor") and request.GET.get("policy", "").isdigit():
         target = f"policies/{int(request.GET['policy'])}"

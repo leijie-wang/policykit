@@ -27,6 +27,8 @@ and open **http://localhost:5174**. This uses separate container data and leaves
 the native Slack setup on port 5173 available. See the
 [container setup](docs/frontend-backend.md#container-alternative).
 
+Policies now use one complete script and a single `Policy` model. The staged execution engine has been removed; see [script policies and upgrading](docs/script-policies.md) before migrating an existing database.
+
 The Pika form-based authoring system has been retired. See [Pika retirement](docs/pika-retirement.md) for the removal scope, migration behavior, and retained policy execution APIs.
 
 Product pages, styles, and assets live in `frontend/`. Django keeps only its admin

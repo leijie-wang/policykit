@@ -260,65 +260,21 @@ These are experimental and typically would only be used if you are developing a 
 Webhook Trigger Action
 """""""""""""""""""""""""""""""""
 
-All events received from Metagov generate a generic trigger action. To write a policy triggered by this generic action, select ``Webhook Trigger Action`` in the action types dropdown.
-Use the ``filter`` block to choose which event type your policy is triggered by. The event type is stored at ``action.event_type``, and any additional data is stored as a dict at ``action.data``.
+Metagov events become trigger actions with an event name of
+``<plugin>.<event_type>``. A script subscribes to that name; the payload is available
+through ``event.data``.
 
 .. code-block:: python
 
-    # "filter" block
+    def setup(ctx):
+        ctx.on("opencollective.expense_created", on_expense)
 
-    return action.event_type == 'opencollective.expense_created'
+    def on_expense(event, ctx):
+        ctx.store["latest_expense"] = event.data
+        ctx.log("An expense was submitted")
+        ctx.approve()
 
-Performing actions
-""""""""""""""""""""""""""
-
-Platform policies have access to a ``metagov`` client that can be used to perform actions that are defined on a Metagov Plugin.
-Policy authors can only use actions that are defined in Plugins that are currently enabled in their community.
-
-.. code-block:: python
-
-    # "check" block
-
-    parameters = {"low": 0, "high": 10}
-    response = metagov.perform_action("randomness.random-int", parameters)
-    if response and response.get('value') >  5:
-        return PASSED
-    else:
-        return FAILED
-
-
-Performing governance processes
-"""""""""""""""""""""""""""""""""""""""
-
-Platform policies can use the ``metagov`` client to perform asynchronous governance processes.
-Here's a partial example of a policy that uses the ``loomio.poll`` process to perform a vote.
-
-.. code-block:: python
-
-    # "notify" block kicks off the process
-
-    import datetime
-
-    closing_at = (action.proposal.proposal_time + datetime.timedelta(days=3)).strftime("%Y-%m-%d")
-    result = metagov.start_process("loomio.poll", {
-        "title": "Agree or disagree?",
-        "options": ["agree", "disagree"],
-        "closing_at": closing_at
-    })
-    poll_url = result.get('poll_url')
-
-
-.. code-block:: python
-
-    # "check" block polls for the process outcome
-
-    result = metagov.get_process()
-    if result.status != "completed":
-        return # still processing
-    if result.errors:
-        return FAILED
-    if result.outcome:
-        agree_count = result.outcome.get("agree")
-        disagree_count = result.outcome.get("disagree")
-        return PASSED if agree_count > disagree_count else FAILED
-    return FAILED
+This example records an event; it does not approve the expense on OpenCollective.
+Platform operations require methods provided by an integration adapter and listed
+in the script manifest. The old injected ``metagov`` stage client has been removed;
+its ``perform_action`` and governance-process examples do not apply to scripts.

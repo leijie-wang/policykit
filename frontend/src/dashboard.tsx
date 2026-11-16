@@ -50,6 +50,7 @@ type ProposalSummary = {
   is_preview?: boolean;
   id: number;
   status: string;
+  evaluation_error?: string;
   proposal_time: string;
   is_vote_closed: boolean;
   action: ActionSummary;
@@ -481,8 +482,11 @@ export function ProposalsList({
             <span className="text-grey-dark">
               {proposal.action.description}
             </span>{" "}
-            action {proposal.status} from{" "}
-            <span className="text-grey-dark">{proposal.policy.name}</span>{" "}
+            action{" "}
+            {proposal.status === "error"
+              ? "stopped with an error"
+              : proposal.status}{" "}
+            from <span className="text-grey-dark">{proposal.policy.name}</span>{" "}
             policy
             {proposal.initiator?.readable_name ? (
               <>
@@ -494,6 +498,9 @@ export function ProposalsList({
               </>
             ) : null}
           </p>
+          {proposal.evaluation_error && (
+            <p className="text-grey-dark">{proposal.evaluation_error}</p>
+          )}
           <p className="proposal-time">
             <time dateTime={proposal.proposal_time}>
               {new Date(proposal.proposal_time).toLocaleString()}

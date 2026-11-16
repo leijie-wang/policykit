@@ -1,72 +1,68 @@
-.. _start:
-
 Writing Policies
-====================================
+================
 
+A policy is one Python script. The authoring interface saves a name, description,
+kind and complete script. There are no separate execution-stage fields.
 
-Once any new action is proposed by a user, either by invoking it on the PolicyKit website or on a particular community platform, it passes through the Policy engine evaluation loop.
-It may be helpful to review the :ref:`Policy Engine Evaluation Loop` to understand how policy evaluations are triggered.
+Register event handlers
+-----------------------
 
+Installation runs ``setup(ctx)`` once and persists the handlers it registers.
+Only top-level function names are stored; callbacks cannot capture local closures.
 
-Policy code is divided into 5 discrete blocks: ``filter``, ``initialize``, ``check``, ``notify``, ``pass``, and ``fail``.
-Scope is not shared across blocks.
-See the :doc:`Evaluation Context <api_context>` reference for what's in scope to the policy author in each block.
+.. code-block:: python
 
+    def setup(ctx):
+        ctx.on("message_posted", review_message)
 
-See :doc:`Policy Examples <policy_examples>` for example policies that can be downloaded and uploaded into your PolicyKit community.
+    def review_message(event, ctx):
+        if "spam" in event.data.get("text", "").lower():
+            ctx.reject()
+        else:
+            ctx.approve()
 
-Action Types
-""""""""""""""
+``ctx.approve()`` marks the proposal passed and executes its action when needed.
+``ctx.reject()`` marks it failed and reverts a reversible action. Returning without
+a decision leaves the proposal pending. Scripts must arrange later work themselves;
+the engine does not rerun pending handlers on a timer.
 
-This field specifies the scope of the policy.
-For Platform Policies and Constitution Policies, the action type indicates which action type the policy governs.
-For Trigger Policies, the action type indicates which action types trigger the policy to evaluate. When a Policy is evaluated against an Action, a ``Proposal`` record is created to store any data relevant to the policy evaluation.
+State and delayed decisions
+---------------------------
 
+``ctx.store`` persists JSON values across events and callbacks. This store is shared
+by all proposals for the policy, so use per-message or per-report keys for parallel
+workflows. ``ctx.on`` describes entry points, not stages of one proposal.
 
-Each community is set up with a **Starter Kit** which defines the **Base Policies** for governing platform and constitution actions. Base policies act as a "fallback policy" and applies to ALL action types. Base policies are overridden by creating more specific Platform and Constitution policies.
+.. code-block:: python
 
+    def setup(ctx):
+        ctx.on("message_posted", wait_then_approve)
 
-Filter
-""""""""
+    def wait_then_approve(event, ctx):
+        ctx.schedule(60, finish)
 
-This function allows the policy author to further filter down the scope of the policy. The function returns ``True`` if the policy governs the action object passed in as an argument. For instance, if the policy is meant to cover only one type of action, the function can check the ``action_type`` field of the action object. The policy could also filter on the initiator of the action or even the time of day, if, for example, the community has decided that Friday evenings are a free-for-all in a particular channel.
+    def finish(ctx):
+        ctx.approve()
 
-Initialize
-""""""""""""""
+A scheduled callback retains the originating proposal, receives serialized
+arguments followed by ``ctx``, and is claimed at most once by the worker. Disabling
+the policy pauses its callbacks. A callback error is recorded rather than retried
+implicitly. Callbacks created by the older runtime have no proposal association.
 
-If ``filter`` returns true, the action in question is considered in scope for this policy, and we move on to ``initialize``. Within this function, the author can specify any code that must be completed once at the start of the policy to set it up.
+Scopes and platform access
+--------------------------
 
-Check
-""""""""""""""
+Platform, constitution and trigger policies share this runtime. Their kind and
+optional action types limit which events are eligible. ``ctx.on("*", handler)``
+subscribes to all eligible events; otherwise use the event name from the manifest.
 
-This block should return ``PROPOSED``, ``PASSED``, or ``FAILED``.
+The runtime exposes documented methods such as ``ctx.post_message`` and
+``ctx.execute_action`` through platform adapters. The integration owns external API
+calls. Old stage globals and return-status constants are not injected.
 
+The machine-readable contract is exported by ``manage.py export_script_manifest``.
+See ``docs/generated-policy-api.md`` for its schema and deployment endpoints, and
+``docs/script-policies.md`` for migration details and runtime limitations.
 
-The ``check`` function specifies the conditions that need to be met so that an action has passed or failed. For example, it may test whether a vote has reached a quorum, or whether an elected individual has responded to the proposal. When created, all actions have a status of ``PROPOSED``. New actions first encounter ``check`` immediately after ``initialize``; this is so that in case the policy can already pass or fail, we can exit the workflow early. For instance, if there was a policy that holds messages containing profanity for review by a moderator, the policy would automatically pass actions that do not contain profanity.
-
-
-As long as an action is still ``PROPOSED``, ``check`` will run periodically until it returns ``PASSED`` or ``FAILED``. If ``check`` does not return anything, ``PROPOSED`` is presumed. For instance, if a policy calls for a vote from users, it may take time for the required number of votes to come in. The policy's ``check`` function could also specify a maximum amount of time, at which point the action fails.
-
-Notify
-""""""""""""""
-
-If the policy involves reaching out to one or more community members for input, then the code for notifying members occurs in this function.
-While policy authors can send messages to users in any function, this function is specifically for notifications soliciting user input.
-Authors may use the method ``initiate_vote`` to start a vote on whether or not to pass the action.
-This function is only run once, after a new action does not return ``PASSED`` or ``FAILED`` from the first ``check``, so as to not unnecessarily notify users.
-
-Pass
-""""""""""""""
-
-This function runs if an action is passed (e.g. ``check`` returned ``PASSED``).
-Code that could go here includes: post-action clean-up tasks such as announcing the outcome to the voters or to the community.
-
-When a Governable Action is passed, the engine automatically executes it, if applicable (see evaluation loop diagram).
-
-Fail
-""""""""""""""
-
-This function runs if the action fails to pass the policy (e.g. ``check`` returned ``FAILED``).
-Code that could go here includes: invoking fall-back actions due to failure, or share the outcome privately with the proposer alongside an explanation of why the action failed.
-
-When a Governable Action is failed, the engine automatically executes it, if applicable (see evaluation loop diagram).
+Saving a draft does not install it. Installation may call the platform; test scripts
+with the local playground before explicitly installing and enabling them.

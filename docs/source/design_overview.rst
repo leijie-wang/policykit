@@ -1,42 +1,41 @@
-.. _start:
-
 Design Overview
-====================================
+===============
 
+Data model
+----------
 
-Data Model
-~~~~~~~~~~~~~~~~~~~~
+* A ``Community`` groups platform communities, roles, documents and policies.
+* Each platform community owns its connection and platform actions. A
+  ``ConstitutionCommunity`` represents changes to PolicyKit's policies and roles.
+* ``Policy`` stores one complete script and its installed event registrations.
+  Platform, constitution and trigger are scopes of the same model and runtime.
+* A ``Proposal`` records one policy's decision on an action. Its initial event is
+  delivered once; explicit callbacks support delayed decisions.
+* ``PolicyStoreEntry`` stores policy-wide workflow data. ``ScheduledCallback``
+  stores a function name, JSON arguments, due time and optional proposal link.
+* ``CommunityRole`` spans platforms and controls who can propose or directly
+  execute governable actions.
 
-* The top-level Community represents a group of users that may exist on 1 or more platforms.
+Event flow
+----------
 
-* Each Community has at least 2 CommunityPlatforms: the initial platform (eg SlackCommunity) and the policykit platform (ConstitutionCommunity). All actions proposed on the PolicyKit platform that are "constitutional" (eg changing a policy, creating a role, etc) are linked to the community's ConstitutionCommunity.
+The integration creates an action. After permission checks, the engine finds
+installed subscriptions and creates a proposal for each matching policy. It
+converts the action to an event and calls the registered function with
+``(event, ctx)``. The script controls its logic, state, notifications and decision.
 
-* Each Policy in a community is tied to 1 or more Action Types. For Platform Policies and Constitution Policies, the action type indicates which action type the policy **governs**. For Trigger Policies, the action type indicates which action types trigger the policy to evaluate. When a Policy is evaluated against an Action, a ``Proposal`` record is created to store any data relevant to the policy evaluation.
+``ctx.approve()`` and ``ctx.reject()`` settle the proposal. ``ctx.schedule`` creates
+explicit later work, dispatched by Celery. There is no implicit periodic
+re-evaluation of a pending proposal and no second stage-based engine.
 
-* ``CommunityRole`` is tied to ``Community`` (not ``CommunityPlatform``) because it may determine the ability to propose/execute governable actions, which may occur on any platform. A given ``CommunityRole`` may be assigned to CommunityUsers on multiple platforms (which in some cases may be the same person, eg "alice123" on Discourse and "alice" on Slack).
+The React frontend owns authoring and presentation. Django owns policy persistence,
+event delivery, platform adapters, and the coding-agent app. The coding agent
+produces and tests complete scripts; installation remains a separate action.
 
+Migration
+---------
 
-.. raw:: html
-
-    <div style="width: 640px; height: 480px; margin: 10px; position: relative;">
-        <iframe allowfullscreen frameborder="0" style="width:640px; height:480px" src="https://lucid.app/documents/embeddedchart/4d388a65-b276-4ef1-8cd1-6e15f70b385f" id="vTqymK2v-ck~">
-        </iframe>
-    </div>
-
-
-
-Policy Engine Evaluation Loop
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-This diagram shows what happens when a new Action is created, and how the Policy engine decides whether to perform a policy evaluation for it.
-This diagram does not include the policy evaluation checker task, which periodically re-evaluates all Proposals that are in "PROPOSED" state.
-
-
-.. raw:: html
-
-    <div style="width: 640px; height: 480px; margin: 10px; position: relative;">
-        <iframe allowfullscreen frameborder="0" style="width:640px; height:480px" src="https://lucid.app/documents/embeddedchart/81b83e2d-890b-4e63-be47-638f9b98d582" id="y.tyq_4oL77u">
-        </iframe>
-    </div>
-
-
+Existing script policies retain IDs and state. Staged policies become inactive
+drafts with their source preserved in a non-executable archive. Historical
+proposals retain their links; pending staged work is cancelled explicitly.
+See ``docs/script-policies.md`` before upgrading an existing database.

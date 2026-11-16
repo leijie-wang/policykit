@@ -2,7 +2,7 @@ from django.db import models
 
 
 class PolicyAuthoringState(models.Model):
-    policy = models.OneToOneField("policyengine.BasePolicy", on_delete=models.CASCADE,
+    policy = models.OneToOneField("policyengine.Policy", on_delete=models.CASCADE,
                                   related_name="authoring_state")
     data = models.JSONField(default=dict)
 
@@ -10,7 +10,7 @@ class PolicyAuthoringState(models.Model):
 class DemoEvent(models.Model):
     community = models.ForeignKey("policyengine.Community", on_delete=models.CASCADE)
     policy = models.ForeignKey(
-        "policyengine.GeneratedPolicy", on_delete=models.SET_NULL, null=True
+        "policyengine.Policy", on_delete=models.SET_NULL, null=True
     )
     proposal = models.ForeignKey(
         "policyengine.Proposal", on_delete=models.SET_NULL, null=True

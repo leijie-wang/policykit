@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand
 
 from policyengine import script_runtime
-from policyengine.models import GeneratedPolicy
+from policyengine.models import Policy
 
 
 class Command(BaseCommand):
@@ -19,7 +19,7 @@ class Command(BaseCommand):
         parser.add_argument("--dry-run", action="store_true", help="list what would be installed")
 
     def handle(self, *args, **options):
-        policies = GeneratedPolicy.objects.all()
+        policies = Policy.objects.all()
         if options["policy_id"]:
             policies = policies.filter(pk=options["policy_id"])
         if not options["force"]:

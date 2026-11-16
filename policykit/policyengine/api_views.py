@@ -32,10 +32,10 @@ def dashboard(request):
     user = get_user(request)
     community = user.community.community
     data = CommunityDashboardSerializer(community).data
-    from policyengine.models import GeneratedPolicy
+    from policyengine.models import Policy
     from webapi.preview import sample_proposals
     # Active policies still come from the existing governed dashboard query.
-    for draft in GeneratedPolicy.objects.filter(community=community, is_active=False, initialized=False):
+    for draft in Policy.objects.filter(community=community, is_active=False, initialized=False):
         data[f"{draft.kind}_policies"].append({"id": draft.pk, "name": draft.name,
                                               "description": draft.description, "is_draft": True})
     data["completed_proposals"] = list(data["completed_proposals"]) + sample_proposals()
@@ -201,12 +201,12 @@ def generated_policy_context(request):
 @permission_classes([AllowAny])
 def deploy_generated_policy(request):
     """
-    Create a GeneratedPolicy from a script produced by an external policy
+    Create a Policy from a script produced by an external policy
     generation pipeline (see policy-llm's /deploy_to_policykit). Auth and
     target community: see _deploy_target().
     """
     from django.db import transaction
-    from policyengine.models import GeneratedPolicy, ActionType
+    from policyengine.models import Policy, ActionType
     from policyengine import script_runtime
 
     community, error = _deploy_target(request)
@@ -226,7 +226,7 @@ def deploy_generated_policy(request):
     # its own setup() leaves nothing behind.
     try:
         with transaction.atomic():
-            policy = GeneratedPolicy.objects.create(
+            policy = Policy.objects.create(
                 kind='platform', name=name, community=community, script_code=script_code,
             )
             registry = script_runtime.install_script_policy(policy)

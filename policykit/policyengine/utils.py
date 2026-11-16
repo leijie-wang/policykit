@@ -11,9 +11,6 @@ logger = logging.getLogger(__name__)
 
 INTEGRATION_ADMIN_ROLE_NAME = "Integration Admin"
 
-# These functions get automatically passed "proposal" as the first argument,
-# without the policy author needing to pass it manually.
-SHIMMED_PROPOSAL_FUNCTIONS = ["initiate_vote", "post_message", "initiate_advanced_vote"]
 
 def default_election_vote_message(policy):
     return "This action is governed by the following policy: " + policy.name + ". Decide between options below:\n"
@@ -117,40 +114,6 @@ def get_action_types(community, kinds):
     return actions
 
 
-def get_autocompletes(community, action_types=None, policy=None):
-    import policyengine.autocomplete as PkAutocomplete
-
-    platform_communities = list(community.get_platform_communities())
-    platform_communities_keys = [p.platform for p in platform_communities]
-
-    # Add general autocompletes (proposal, policy, logger, and common fields on action)
-    autocompletes = PkAutocomplete.general_autocompletes.copy()
-
-    # Add autocompletes for policy's variable
-    if policy:
-        for variable in policy.variables.all() or []:
-            variable_hint = PkAutocomplete.generate_variable_autocompletes(variable)
-            autocompletes.extend(variable_hint)
-
-    # Add autocompletes for each platform that this community is connected to
-    for k, v in PkAutocomplete.integration_autocompletes.items():
-        if k in platform_communities_keys:
-            autocompletes.extend(v)
-            autocompletes.append(k)
-
-    # Add autocompletes for the selected action(s)
-    for codename in action_types or []:
-        cls = find_action_cls(codename)
-        if cls:
-            hints = PkAutocomplete.generate_action_autocompletes(cls)
-            autocompletes.extend(hints)
-
-    # remove duplicates (for example 'action.channel' would be repeated if SlackPostMessage and SlackRenameChannel selected)
-    autocompletes = list(set(autocompletes))
-    autocompletes.sort()
-    return autocompletes
-
-
 def get_platform_integrations():
     platform_integrations = []
     for a in apps.get_app_configs():
@@ -205,26 +168,16 @@ def get_all_permissions(app_names):
     )
 
 
-def _fill_templated_policy(policy_data, platform):
-    return {k: v.replace("${PLATFORM}", platform) for k,v in policy_data.items()}
-
 def initialize_starterkit_inner(community, kit_data, creator_username=None):
     from django.contrib.auth.models import Permission
 
     from policyengine.models import CommunityRole, CommunityUser, Policy
 
-    # Some policies have templated ${PLATFORM} that need to be filled in with the platform string (eg "slack")
-    initial_platform = community.get_platform_communities()[0].platform
-
-    # Create platform policies
-    for templated_policy in kit_data["platform_policies"]:
-        policy = _fill_templated_policy(templated_policy, initial_platform)
-        Policy.objects.create(**policy, kind=Policy.PLATFORM, community=community)
-
-    # Create constitution policies
-    for templated_policy in kit_data["constitution_policies"]:
-        policy = _fill_templated_policy(templated_policy, initial_platform)
-        Policy.objects.create(**policy, kind=Policy.CONSTITUTION, community=community)
+    from policyengine.script_runtime import install_script_policy
+    for kind in (Policy.PLATFORM, Policy.CONSTITUTION):
+        for definition in kit_data[f'{kind}_policies']:
+            policy = Policy.objects.create(**definition, kind=kind, community=community)
+            install_script_policy(policy)
 
     # Create roles
     for role in kit_data["roles"]:
@@ -277,16 +230,6 @@ def _add_permissions_to_role(role, permission_sets, content_types):
     if "execute" in permission_sets:
         execute_perms = Permission.objects.filter(content_type__in=content_types, name__startswith="Can execute")
         role.permissions.add(*execute_perms)
-
-
-def check_code_variables(string):
-    """
-        Check whether the string contains any embedded variables or data, and format it accordingly
-        TODO: check whether the referenced variables or data are defined
-    """
-    import re
-    pattern = r'\{.*?\}'
-    return re.search(pattern, string) is not None
 
 
 def determine_user(platform, username):

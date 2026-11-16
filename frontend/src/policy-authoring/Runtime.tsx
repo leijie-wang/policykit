@@ -31,7 +31,7 @@ export function Runtime({ policy }: { policy: PolicyRecord }) {
       }),
     onSuccess: () => queryClient.invalidateQueries(),
   });
-  const installed = policy.runtime === "staged" || policy.initialized;
+  const installed = policy.initialized;
   return (
     <section className="authoring-runtime">
       <h3>Policy details</h3>
@@ -41,7 +41,7 @@ export function Runtime({ policy }: { policy: PolicyRecord }) {
           : policy.kind === "trigger"
             ? "Trigger"
             : "Platform"}{" "}
-        · {policy.runtime === "staged" ? "Staged policy" : "Bot script policy"}
+        · Script policy
       </p>
       {installed && (
         <>
@@ -81,52 +81,50 @@ export function Runtime({ policy }: { policy: PolicyRecord }) {
           )}
         </>
       )}
-      {session?.local_demo &&
-        session.user?.is_admin &&
-        policy.runtime !== "staged" && (
-          <>
-            <h3>Try a local message</h3>
-            <p>
-              Replay an event against this policy. Responses stay in this
-              playground.
-            </p>
-            <form
-              className="form-stack"
-              onSubmit={(e) => {
-                e.preventDefault();
-                replay.mutate();
-              }}
+      {session?.local_demo && session.user?.is_admin && (
+        <>
+          <h3>Try a local message</h3>
+          <p>
+            Replay an event against this policy. Responses stay in this
+            playground.
+          </p>
+          <form
+            className="form-stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              replay.mutate();
+            }}
+          >
+            <label htmlFor="replay-message">Message</label>
+            <TextArea
+              id="replay-message"
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              required
+            />
+            <Button
+              type="submit"
+              isDisabled={!policy.is_active || replay.isPending}
             >
-              <label htmlFor="replay-message">Message</label>
-              <TextArea
-                id="replay-message"
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                required
-              />
-              <Button
-                type="submit"
-                isDisabled={!policy.is_active || replay.isPending}
-              >
-                Replay message
-              </Button>
-            </form>
-            {replay.error && (
-              <Notice role="alert" tone="error">
-                {replay.error.message}
-              </Notice>
-            )}
-            {replay.data && (
-              <Notice role="status">
-                <strong>Decision: {replay.data.status}</strong>
-                {replay.data.messages.map((m, i) => (
-                  <p key={i}>{m.text}</p>
-                ))}
-                <p>Recorded as proposal #{replay.data.proposal_id}</p>
-              </Notice>
-            )}
-          </>
-        )}
+              Replay message
+            </Button>
+          </form>
+          {replay.error && (
+            <Notice role="alert" tone="error">
+              {replay.error.message}
+            </Notice>
+          )}
+          {replay.data && (
+            <Notice role="status">
+              <strong>Decision: {replay.data.status}</strong>
+              {replay.data.messages.map((m, i) => (
+                <p key={i}>{m.text}</p>
+              ))}
+              <p>Recorded as proposal #{replay.data.proposal_id}</p>
+            </Notice>
+          )}
+        </>
+      )}
     </section>
   );
 }

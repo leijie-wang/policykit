@@ -43,7 +43,7 @@ export type PolicyRecord = {
   is_active: boolean;
   initialized?: boolean;
   script_code?: string;
-  code_blocks?: Record<string, string>;
+  needs_rewrite?: boolean;
   authoring?: AuthoringState | null;
   handlers?: Record<string, string[]>;
   store?: Record<string, unknown>;

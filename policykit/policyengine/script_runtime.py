@@ -1,6 +1,5 @@
 """
-Event-driven policy runtime: runs generated `setup(ctx)` scripts alongside
-PolicyKit's existing five-block policies, without touching them.
+Event-driven policy runtime for complete setup(ctx) scripts.
 
 Shape of a script (see tests/fixtures/example_policy.py):
 
@@ -18,7 +17,7 @@ Three things make this work in a Django process that does not stay resident
 between events:
 
 * Handler registration is DATA. ctx.on() records a function NAME into
-  GeneratedPolicy.handler_registry at install time; dispatch re-executes the
+  Policy.handler_registry at install time; dispatch re-executes the
   script and looks the name up again. Nothing holds a live function object.
 * ctx.store is a per-POLICY table (PolicyStoreEntry), not per-Proposal --
   a script's state has to outlive the single action that triggered it.
@@ -35,14 +34,12 @@ from pathlib import Path
 
 from django.utils import timezone
 
-from RestrictedPython import compile_restricted
+from RestrictedPython import compile_restricted, RestrictingNodeTransformer
 from RestrictedPython.Eval import default_guarded_getitem, default_guarded_getiter
 from RestrictedPython.Guards import safer_getattr, guarded_unpack_sequence, guarded_iter_unpack_sequence
 
-from policyengine.safe_exec_code import (
+from policyengine.script_guards import (
     policykit_builtins,
-    STATIC_GLOBAL_VARIABLES,
-    OwnRestrictingNodeTransformer,
     _guarded_import,
     _hook_writable,
 )
@@ -50,40 +47,17 @@ from policyengine.safe_exec_code import (
 logger = logging.getLogger(__name__)
 
 
-class ScriptRestrictingNodeTransformer(OwnRestrictingNodeTransformer):
-    """
-    Same restrictions as the five-block sandbox, with one narrowing removed:
-    `import X` is allowed when X is ALREADY provided to policy code as a
-    pre-injected name (datetime, json, random, ...).
-
-    Generated scripts emit `import datetime` despite the code generator telling
-    them not to, and the base transformer rejects the statement at compile time
-    -- a hard SyntaxError on a script that is otherwise fine and that could
-    already use `datetime` without importing it. Allowing only names already in
-    policykit_builtins grants no capability that wasn't reachable anyway.
-
-    Subclassed rather than changing OwnRestrictingNodeTransformer so the
-    existing five-block policy path keeps exactly its current behaviour.
-    """
-
+class ScriptRestrictingNodeTransformer(RestrictingNodeTransformer):
+    """Allow only pre-injected modules while preserving RestrictedPython name checks."""
     def visit_Import(self, node):
-        names = [alias.name for alias in node.names]
-        disallowed = [n for n in names if n.split(".")[0] not in policykit_builtins]
-        if disallowed:
-            raise SyntaxError(
-                f"Import statements are not allowed (cannot import {', '.join(disallowed)}).",
-                ("<policy_script>", node.lineno, node.col_offset, ""),
-            )
-        return self.node_contents_visit(node)
+        if any(alias.name not in policykit_builtins for alias in node.names):
+            self.error(node, 'This module is not available to policy scripts.')
+        return super().visit_Import(node)
 
     def visit_ImportFrom(self, node):
-        module = (node.module or "").split(".")[0]
-        if module not in policykit_builtins:
-            raise SyntaxError(
-                f"Import statements are not allowed (cannot import from {node.module}).",
-                ("<policy_script>", node.lineno, node.col_offset, ""),
-            )
-        return self.node_contents_visit(node)
+        if node.level or node.module not in policykit_builtins:
+            self.error(node, 'This module is not available to policy scripts.')
+        return super().visit_ImportFrom(node)
 
 
 class PolicyScriptError(Exception):
@@ -96,23 +70,8 @@ class PolicyScriptError(Exception):
 # Sandboxed execution
 # --------------------------------------------------------------------------
 
-def execute_generated_script(script_code, func_name, *args, **kwargs):
-    """
-    Compile a whole multi-function script in PolicyKit's RestrictedPython
-    sandbox and call one of its top-level functions.
-
-    Deliberately not safe_exec_code.execute_user_code: that runs with separate
-    globals/locals dicts, which is right for a single wrapped five-block stage
-    but breaks a multi-function script -- a function's __globals__ is bound to
-    the `globals` dict at def time while sibling defs land only in `locals`, so
-    setup(ctx) cannot see a handler defined next to it. One dict for both
-    restores normal module-level name resolution between a script's own
-    functions; every other guard (compile_restricted, the restricted builtins,
-    the import and write guards) is reused from safe_exec_code unchanged.
-
-    Compile and import errors propagate as-is -- they name the real problem,
-    and wrapping them loses the line number.
-    """
+def execute_policy_script(script_code, func_name, *args, **kwargs):
+    """Compile one complete script with shared globals and call its entry point."""
     namespace = build_script_namespace()
     byte_code = compile_restricted(
         script_code, filename="<policy_script>", mode="exec", policy=ScriptRestrictingNodeTransformer
@@ -153,7 +112,6 @@ def build_script_namespace():
         "_write_": _hook_writable,
         "_apply_": _apply,
         "hasattr": lambda obj, attr: hasattr(obj, attr),
-        **STATIC_GLOBAL_VARIABLES,
     }
 
 
@@ -475,6 +433,7 @@ class PolicyRuntimeContext:
 
         row = ScheduledCallback.objects.create(
             policy=self.policy,
+            proposal=self.proposal,
             run_at=self.now() + datetime.timedelta(seconds=delay),
             function_name=name,
             args=list(args),
@@ -495,8 +454,8 @@ class PolicyRuntimeContext:
 
     def approve(self):
         """Approve the action that triggered this evaluation. No-op when there
-        is no triggering action (install / scheduled callback)."""
-        if self._decided or self.proposal is None:
+        is no triggering action (installation or a standalone callback)."""
+        if self._decided or self.proposal is None or self.proposal.status != "proposed":
             return
         self._decided = True
         self.log(f"Policy '{self.policy.name}' approved {self.action}")
@@ -507,7 +466,7 @@ class PolicyRuntimeContext:
     def reject(self):
         """Reject the triggering action: mark the proposal failed and revert it
         if it is reversible (for a Slack message, that deletes it)."""
-        if self._decided or self.proposal is None:
+        if self._decided or self.proposal is None or self.proposal.status != "proposed":
             return
         self._decided = True
         self.log(f"Policy '{self.policy.name}' rejected {self.action}")
@@ -555,9 +514,13 @@ def action_to_event(action):
     access (event.data, event.actor_id), not a dict -- that is what real
     generated scripts use.
     """
+    from policyengine.models import ExecutedActionTriggerAction, WebhookTriggerAction
+    if isinstance(action, ExecutedActionTriggerAction):
+        action = action.action
     action_type = getattr(action, "action_type", type(action).__name__.lower())
     timestamp = getattr(action, "timestamp", None)
-    data = {"action_type": action_type}
+    webhook = isinstance(action, WebhookTriggerAction)
+    data = {**(action.data or {}), "action_type": action_type} if webhook and isinstance(action.data, dict) else {"action_type": action_type}
     for attr, key in _EVENT_DATA_ATTRS:
         if hasattr(action, attr):
             data[key] = getattr(action, attr)
@@ -569,7 +532,7 @@ def action_to_event(action):
 
     initiator = getattr(action, "initiator", None)
     return types.SimpleNamespace(
-        type=ACTION_TYPE_TO_EVENT_TYPE.get(action_type, f"{action_type}_created"),
+        type=action.event_type if webhook else ACTION_TYPE_TO_EVENT_TYPE.get(action_type, f"{action_type}_created"),
         data=data,
         actor_id=getattr(initiator, "username", None),
         timestamp=timestamp,
@@ -689,7 +652,7 @@ def install_script_policy(policy, platform=None, force=False):
         return policy.handler_registry or {}
 
     ctx = PolicyRuntimeContext(policy, platform=platform)
-    execute_generated_script(policy.script_code, "setup", ctx)
+    execute_policy_script(policy.script_code, "setup", ctx)
 
     policy.handler_registry = ctx.registered_handlers
     policy.initialized = True
@@ -702,7 +665,8 @@ def dispatch_event(policy, event, platform=None, proposal=None, evaluation_conte
     Run every handler registered for this event type. Returns the names run, so
     callers can tell "no handler for this event" from "handled".
     """
-    handlers = (policy.handler_registry or {}).get(event.type, [])
+    registry = policy.handler_registry or {}
+    handlers = list(dict.fromkeys(registry.get(event.type, []) + registry.get("*", [])))
     if not handlers:
         return []
 
@@ -710,20 +674,37 @@ def dispatch_event(policy, event, platform=None, proposal=None, evaluation_conte
         policy, platform=platform, proposal=proposal, evaluation_context=evaluation_context
     )
     for name in handlers:
-        execute_generated_script(policy.script_code, name, event, ctx)
+        execute_policy_script(policy.script_code, name, event, ctx)
     return handlers
 
 
 def run_scheduled_callback(row, platform=None):
     """Fire one ScheduledCallback: func(*args, ctx), with ctx last."""
-    from policyengine.models import GeneratedPolicy
+    from policyengine.models import Policy, Proposal, GovernableAction, ExecutedActionTriggerAction
 
-    policy = GeneratedPolicy.objects.filter(pk=row.policy_id).first()
-    if policy is None:
+    policy = Policy.objects.filter(pk=row.policy_id).first()
+    if policy is None or not policy.is_active or not policy.initialized:
         raise PolicyScriptError(f"scheduled callback {row.pk} refers to a policy that no longer exists")
 
     # A missing function_name here means the script was edited between
-    # scheduling and firing; execute_generated_script names it in the error.
-    ctx = PolicyRuntimeContext(policy, platform=platform)
+    # scheduling and firing; execute_policy_script names it in the error.
+    proposal = row.proposal
+    was_pending = proposal is not None and proposal.status == Proposal.PROPOSED
+    log = logging.LoggerAdapter(logging.getLogger("db"), {"community": policy.community, "proposal": proposal}) if proposal else logger
+    from types import SimpleNamespace
+    ctx = PolicyRuntimeContext(policy, platform=platform, proposal=proposal,
+                               evaluation_context=SimpleNamespace(logger=log))
     args = list(row.args or [])
-    return execute_generated_script(policy.script_code, row.function_name, *args, ctx)
+    try:
+        result = execute_policy_script(policy.script_code, row.function_name, *args, ctx)
+    except Exception as exc:
+        if proposal is not None:
+            proposal.evaluation_error = f"{type(exc).__name__}: {exc}"
+            if proposal.status == Proposal.PROPOSED:
+                proposal.status = Proposal.ERROR
+            proposal.save(update_fields=["status", "evaluation_error"])
+        log.exception("Scheduled policy callback failed")
+        raise
+    if was_pending and proposal.status == Proposal.PASSED and isinstance(proposal.action, GovernableAction):
+        ExecutedActionTriggerAction.from_action(proposal.action).evaluate()
+    return result

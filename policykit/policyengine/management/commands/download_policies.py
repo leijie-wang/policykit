@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 class Command(BaseCommand):
-    help = "Downloads all policies as text files, in a format that can be uploaded in the PolicyKit UI"
+    help = "Downloads all policies as JSON script definitions"
 
     def handle(self, *args, **options):
         if Policy.objects.all().count() == 0:
@@ -27,12 +27,9 @@ class Command(BaseCommand):
             data = {
                 "name": policy.name,
                 "description": policy.description,
-                "filter": policy.filter,
-                "initialize": policy.initialize,
-                "check": policy.check,
-                "notify": policy.notify,
-                "success": policy.success,
-                "fail": policy.fail,
+                "kind": policy.kind,
+                "script_code": policy.script_code,
+                "action_types": list(policy.action_types.values_list('codename', flat=True)),
             }
             jsonString = json.dumps(data, indent=4)
             jsonFile = open(f"{dirname}/{filename}.json", "w")

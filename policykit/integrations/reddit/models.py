@@ -118,7 +118,6 @@ class RedditCommunity(CommunityPlatform):
                                   'governableaction',
                                   'community_revert',
                                   'community_origin',
-                                  'is_bundled',
                                   'data',
                                   'vote_post_id',
                                   'name'

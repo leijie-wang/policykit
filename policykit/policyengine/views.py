@@ -15,7 +15,6 @@ from django.shortcuts import redirect
 
 import policyengine.utils as Utils
 from policyengine.integration_data import integration_data
-from policyengine.linter import _lint_check
 from policyengine.metagov_app import metagov, metagov_handler
 from policyengine.utils import INTEGRATION_ADMIN_ROLE_NAME
 from policykit.auth_errors import oauth_error_redirect
@@ -119,138 +118,20 @@ def disable_integration(request, integration):
 
 
 @login_required
-def get_autocompletes(request):
-    user = request.user
-    community = user.community.community
-    action_types = request.GET.get("action_types").split(",")
-    if not action_types or len(action_types) == 1 and not action_types[0]:
-        action_types = None
-    autocompletes = Utils.get_autocompletes(community, action_types=action_types)
-    return JsonResponse({'autocompletes': autocompletes})
-
-@login_required
-def error_check(request):
-    """
-    Takes a request object containing Python code data. Calls _lint_check(code)
-    to check provided Python code for errors.
-    Returns a JSON response containing the output and errors from linting.
-    """
-    data = json.loads(request.body)
-    code = data['code']
-    function_name = data['function_name']
-    errors = _lint_check(code, function_name)
-    return JsonResponse({'errors': errors})
-
-
-@login_required
-def policy_action_save(request):
-    from constitution.models import (ActionType, PolicyActionKind,
-                                     PolicykitAddConstitutionPolicy,
-                                     PolicykitAddPlatformPolicy,
-                                     PolicykitAddTriggerPolicy,
-                                     PolicykitChangeConstitutionPolicy,
-                                     PolicykitChangePlatformPolicy,
-                                     PolicykitChangeTriggerPolicy)
-
-    from policyengine.models import BasePolicy, Policy
-
-    data = json.loads(request.body)
-    user = get_user(request)
-
-    action = None
-    operation = data['operation']
-    kind = data['type'].lower()
-
-    if kind not in [PolicyActionKind.PLATFORM, PolicyActionKind.CONSTITUTION, PolicyActionKind.TRIGGER]:
-        raise Http404("Policy does not exist")
-
-    if operation == "Add":
-        if kind == PolicyActionKind.CONSTITUTION:
-            action = PolicykitAddConstitutionPolicy()
-        elif kind == PolicyActionKind.PLATFORM:
-            action = PolicykitAddPlatformPolicy()
-        elif kind == PolicyActionKind.TRIGGER:
-            action = PolicykitAddTriggerPolicy()
-        # action.is_bundled = data.get('is_bundled', False)
-
-    elif operation == "Change":
-        if kind == PolicyActionKind.CONSTITUTION:
-            action = PolicykitChangeConstitutionPolicy()
-        elif kind == PolicyActionKind.PLATFORM:
-            action = PolicykitChangePlatformPolicy()
-        elif kind == PolicyActionKind.TRIGGER:
-            action = PolicykitChangeTriggerPolicy()
-
-        community = user.community.community
-
-        try:
-            action.policy = BasePolicy.objects.get(pk=data['policy'], community=community)
-        except BasePolicy.DoesNotExist:
-            raise Http404("Policy does not exist")
-
-    else:
-        raise Http404("Policy does not exist")
-
-
-    action.community = user.constitution_community
-    action.initiator = user
-    action.name = data['name']
-    action.description = data.get('description', None)
-    action.filter = data['filter']
-    action.initialize = data['initialize']
-    action.check = data['check']
-    action.notify = data['notify']
-    action.success = data['success']
-    action.fail = data['fail']
-
-    if not data["name"]:
-        return HttpResponseBadRequest("Enter a name.")
-    if len(data["action_types"]) < 1:
-        if action and hasattr(action, "policy") and action.policy.action_types.count() == 0 and kind != PolicyActionKind.TRIGGER:
-            pass # the policy already had no action types, so it's a base policy. ignore
-        else:
-            return HttpResponseBadRequest("Select one or more action types.")
-
-    try:
-        action.save(evaluate_action=False)
-    except Exception as e:
-        logger.error(f"Error saving policy: {e}")
-        return HttpResponseServerError()
-
-    action_types = [ActionType.objects.get_or_create(codename=codename)[0] for codename in data["action_types"]]
-    action.action_types.set(action_types)
-
-    if "variables" in data:
-        action.variables = data["variables"]
-
-        try:
-            action.parse_policy_variables(validate=True, save=False)
-        except Exception as e:
-            return HttpResponseBadRequest(e)
-
-    try:
-        action.save(evaluate_action=True)
-    except Exception as e:
-        logger.error(f"Error evaluating policy: {e}")
-        return HttpResponseServerError()
-
-    return HttpResponse()
-
-@login_required
 def policy_action_remove(request):
     from constitution.models import (PolicykitRemoveConstitutionPolicy,
                                      PolicykitRemovePlatformPolicy,
                                      PolicykitRemoveTriggerPolicy)
 
-    from policyengine.models import BasePolicy, Policy
+    from policyengine.models import Policy
 
     data = json.loads(request.body)
     user = get_user(request)
 
     action = None
     try:
-        policy = BasePolicy.objects.get(pk=data['policy'], community=user.community.community)
-    except BasePolicy.DoesNotExist:
+        policy = Policy.objects.get(pk=data['policy'], community=user.community.community)
+    except Policy.DoesNotExist:
         raise Http404("Policy does not exist")
 
     if policy.kind == Policy.CONSTITUTION:
@@ -275,15 +156,15 @@ def policy_action_recover(request):
                                      PolicykitRecoverPlatformPolicy,
                                      PolicykitRecoverTriggerPolicy)
 
-    from policyengine.models import BasePolicy, Policy
+    from policyengine.models import Policy
 
     data = json.loads(request.body)
     user = get_user(request)
 
     action = None
     try:
-        policy = BasePolicy.objects.get(pk=data['policy'], community=user.community.community)
-    except BasePolicy.DoesNotExist:
+        policy = Policy.objects.get(pk=data['policy'], community=user.community.community)
+    except Policy.DoesNotExist:
         raise Http404("Policy does not exist")
 
     if policy.kind == Policy.CONSTITUTION:

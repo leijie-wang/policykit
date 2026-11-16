@@ -5,7 +5,7 @@ from django.core.management import call_command
 from django.test import Client, TestCase, override_settings
 
 from integrations.slack.models import SlackCommunity, SlackUser
-from policyengine.models import CommunityRole, GeneratedPolicy, Proposal
+from policyengine.models import CommunityRole, Policy, Proposal
 from webapi.demo import TEAM_ID, USERNAME
 
 
@@ -22,11 +22,11 @@ class WebApiTests(TestCase):
         self.client.force_login(self.user, backend="integrations.slack.auth_backends.SlackBackend")
 
     def test_seed_is_idempotent(self):
-        ids = list(GeneratedPolicy.objects.values_list("pk", flat=True))
+        ids = list(Policy.objects.values_list("pk", flat=True))
         call_command("seed_local_demo", verbosity=0)
-        self.assertEqual(GeneratedPolicy.objects.count(), 2)
+        self.assertEqual(Policy.objects.count(), 3)
         self.assertEqual(Proposal.objects.count(), 2)
-        self.assertEqual(list(GeneratedPolicy.objects.values_list("pk", flat=True)), ids)
+        self.assertEqual(list(Policy.objects.values_list("pk", flat=True)), ids)
 
     def test_demo_login_requires_csrf_and_is_opt_in(self):
         client = Client(enforce_csrf_checks=True)
@@ -39,7 +39,7 @@ class WebApiTests(TestCase):
             self.assertEqual(self.client.post("/api/app/session/demo").status_code, 403)
 
     def test_policy_replay_records_decision_and_state(self):
-        policy = GeneratedPolicy.objects.get(name="Message review")
+        policy = Policy.objects.get(name="Message review")
         for message, decision in (("spam offer", "failed"), ("Hello everyone", "passed")):
             result = self.client.post("/api/app/demo/events", {"policy_id": policy.pk, "text": message}, content_type="application/json")
             self.assertEqual(result.status_code, 200)
@@ -47,7 +47,7 @@ class WebApiTests(TestCase):
             self.assertEqual(result.json()["store"]["last_message"], message)
 
     def test_policy_replay_uses_local_adapter(self):
-        policy = GeneratedPolicy.objects.get(name="Report acknowledgements")
+        policy = Policy.objects.get(name="Report acknowledgements")
         with patch("policyengine.script_runtime.SlackPlatformAdapter.post_message", side_effect=AssertionError("Live platform called")):
             result = self.client.post("/api/app/demo/events", {"policy_id": policy.pk, "text": "report: test"}, content_type="application/json")
         self.assertEqual(result.status_code, 200)
@@ -89,7 +89,7 @@ class WebApiTests(TestCase):
             response = self.client.post("/api/app/policies", payload, content_type="application/json")
             install.assert_not_called()
         self.assertEqual(response.status_code, 201)
-        draft = GeneratedPolicy.objects.get(pk=response.json()["id"])
+        draft = Policy.objects.get(pk=response.json()["id"])
         self.assertFalse(draft.is_active)
         self.assertFalse(draft.initialized)
         self.assertEqual(draft.handler_registry, {})
@@ -107,15 +107,15 @@ class WebApiTests(TestCase):
 
     def test_draft_validation_and_editing_cannot_bypass_scope_or_activation(self):
         payload = {"name": "Draft", "script_code": "def setup(ctx): pass"}
-        count = GeneratedPolicy.objects.count()
+        count = Policy.objects.count()
         for invalid in ({**payload, "script_code": "def broken:"}, {**payload, "script_code": "pass"},
                         {**payload, "name": " "}, {**payload, "is_active": True}, {**payload, "kind": "unknown"}):
             self.assertEqual(self.client.post("/api/app/policies", invalid, content_type="application/json").status_code, 400)
-        self.assertEqual(GeneratedPolicy.objects.count(), count)
-        active = GeneratedPolicy.objects.first()
+        self.assertEqual(Policy.objects.count(), count)
+        active = Policy.objects.first()
         self.assertEqual(self.client.put(f"/api/app/policies/{active.pk}", payload, content_type="application/json").status_code, 400)
         other = SlackCommunity.objects.create(team_id="FOREIGN-DRAFT", community_name="Other")
-        foreign = GeneratedPolicy.objects.create(community=other.community, name="Private", kind="platform", is_active=False)
+        foreign = Policy.objects.create(community=other.community, name="Private", kind="platform", is_active=False)
         self.assertEqual(self.client.put(f"/api/app/policies/{foreign.pk}", payload, content_type="application/json").status_code, 404)
         member = SlackUser.objects.get(username="demo-alex")
         self.client.force_login(member, backend="integrations.slack.auth_backends.SlackBackend")

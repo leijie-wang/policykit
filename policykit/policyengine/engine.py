@@ -1,497 +1,107 @@
-import inspect
+"""Deliver community events to script policies once; callbacks drive later decisions."""
 import logging
-import sys
-import traceback
+from types import SimpleNamespace
 
-from actstream import action as actstream_action
+from django.db.models import Q
+from django.utils import timezone
 
-from policyengine.safe_exec_code import execute_user_code
-import policyengine.utils as Utils
+from policyengine import script_runtime
 
 logger = logging.getLogger(__name__)
 db_logger = logging.getLogger("db")
 
-class AttrDict(dict):
-    """
-    For accessing variables using attribute-style access
-    e.g. variables.slack_channel_id
-    """
-    def __init__(self, *args, **kwargs):
-        super(AttrDict, self).__init__(*args, **kwargs)
-        self.__dict__ = self
-
-class EvaluationLogAdapter(logging.LoggerAdapter):
-    def process(self, msg, kwargs):
-        kwargs["extra"] = self.extra
-        return (msg, kwargs)
-
-
-class EvaluationContext:
-    """
-    Class to hold all variables available in a policy evaluation.
-    All attributes on this class are in scope and can be used by the policy author.
-
-    Legacy Policy only -- GeneratedPolicy has its own, much smaller runtime
-    context (policyengine.script_runtime.PolicyRuntimeContext) built by
-    policyengine.generated_engine. 
-
-    Attributes:
-        proposal (Proposal): The proposal representing this evaluation.
-        action (BaseAction): The action that triggered this policy evaluation.
-        policy (Policy): The policy being evaluated.
-        slack (SlackCommunity)
-        discord (DiscordCommunity)
-        discourse (DiscourseCommunity)
-        reddit (RedditCommunity)
-        github (GithubCommunity)
-        opencollective (OpencollectiveCommunity)
-        loomio (LoomioCommunity)
-        sourcecred (SourcecredCommunity)
-        metagov (Metagov): Metagov library for performing enabled actions and processes.
-        logger (logging.Logger): Logger that will log messages to the PolicyKit web interface.
-        variables (Policy.variables): Dict with policy variables keys and values
-    """
-
-    def __init__(self, proposal, is_first_evaluation=False):
-        from policyengine.metagov_client import Metagov
-        from policyengine.models import ExecutedActionTriggerAction
-
-        if isinstance(proposal.action, ExecutedActionTriggerAction):
-            self.action = proposal.action.action
-        else:
-            self.action = proposal.action
-
-        self.policy = proposal.policy
-        self.variables = AttrDict()
-        self.proposal = proposal
-
-        # Can't use logger in filter step because proposal isn't saved yet
-        logger_context = {"community": self.action.community.community}
-        if proposal.pk:
-            logger_context["proposal"] = proposal
-        self.logger = EvaluationLogAdapter(db_logger, logger_context)
-
-        from policyengine.models import Community, CommunityPlatform
-
-        parent_community: Community = self.action.community.community
-
-        for comm in CommunityPlatform.objects.filter(community=parent_community):
-            for function_name in Utils.SHIMMED_PROPOSAL_FUNCTIONS:
-                _shim_proposal_function(comm, proposal, function_name)
-            # Make the CommunityPlatforms available in the evaluation context,
-            # so policy author can access them as vars like "slack" and "opencollective"
-            setattr(self, comm.platform, comm)
-
-        self.metagov = Metagov(proposal)
-        # why we need to set this here?
-        if not is_first_evaluation:
-            self.initialize_variables(proposal.policy.initialize)
-
-    def initialize_variables(self, initialize):
-        """
-        Initialize policy variables according to their default values or codes.
-        """
-        # Make policy variables available in the evaluation context
-        from policyengine.models import PolicyVariable
-        setattr(self, "variables", AttrDict({}))
-        logger.debug(f"Initialized variables codes: {initialize}")
-        variables = exec_code_block(initialize, self, "initialize")
-        logger.debug(f"Initialized variables for putting into code running: {variables}")
-
-        for variable in self.policy.variables.all() or []:
-            # logger.debug(f"variable name: {variable.name}, value: {variable.value}")
-            # confused about what this code is for.
-            if variable.entity and Utils.check_code_variables(variable.value):
-                # make sure variables value after the initialization is still valid
-                variables[variable.name] = PolicyVariable.validate_value(variable.to_json(), variables[variable.name])
-                # logger.debug(f"variable name: {variable.name}, value: {variables[variable.name]}")
-
-
-        setattr(self, "variables", variables)
-        logger.debug(f"All initialized variables: {self.variables}")
-
 
 class PolicyEngineError(Exception):
-    """Base class for exceptions raised from the policy engine"""
-
-    pass
-
-
-class PolicyCodeError(PolicyEngineError):
-    """Raised when an exception is raised in a policy"""
-
-    def __init__(self, step, message):
-        self.step = step
-        self.message = message
-        super().__init__(self.message)
+    """A policy cannot receive this event."""
 
 
 class PolicyDoesNotExist(PolicyEngineError):
-    """Raised when trying to evaluate a Proposal where the policy has been deleted"""
-
     pass
 
 
 class PolicyIsNotActive(PolicyEngineError):
-    """Raised when trying to evaluate a Proposal where the policy has been marked inactive"""
-
-    pass
-
-
-class PolicyDoesNotPassFilter(PolicyEngineError):
-    """Raised when trying to evaluate a Proposal where the action no longer passes the policy's filter step"""
-
     pass
 
 
 def get_eligible_policies(action):
-    from django.db.models import Q
+    from policyengine.models import ExecutedActionTriggerAction
 
-    from policyengine.models import ExecutedActionTriggerAction, PolicyActionKind
-
-    if action.kind == PolicyActionKind.TRIGGER:
-        # Trigger policies MUST match the trigger action. There is no "base policy" concept for triggers.
-        if isinstance(action, ExecutedActionTriggerAction):
-            action_type_match = Q(action_types__codename=action.action.action_type)
-        else:
-            action_type_match = Q(action_types__codename=action.action_type)
-    else:
-        # Governing policies can match if they have NO action_types specified (meaning its the "base policy")
-        action_type_match = Q(action_types=None) | Q(action_types__codename=action.action_type)
-
-    eligible_policies = action.community.community.get_policies().filter(Q(kind=action.kind) & action_type_match)
-
-    logger.debug(f"{action.kind} action '{action}' found {eligible_policies.count()} eligible policies")
-    return eligible_policies
+    source = (
+        action.action if isinstance(action, ExecutedActionTriggerAction) else action
+    )
+    event = script_runtime.action_to_event(source)
+    policies = (
+        action.community.community.get_policies()
+        .filter(
+            Q(action_types=None) | Q(action_types__codename=source.action_type),
+            kind=action.kind,
+            initialized=True,
+        )
+        .distinct()
+    )
+    ids = [
+        p.pk
+        for p in policies
+        if p.handler_registry.get(event.type) or p.handler_registry.get("*")
+    ]
+    return policies.filter(pk__in=ids).order_by("pk")
 
 
 def evaluate_action(action):
-    """
-    Called the FIRST TIME that an action is evaluated. Branch to:
-    - Legacy Policy
-    - Generated Policy
-    """
-    from policyengine.models import GeneratedPolicy, PolicyActionKind, Proposal
-    from policyengine import generated_engine
+    from policyengine.models import Proposal, PolicyActionKind
 
-    # logger.debug("evaluate_action", extra={"evaluate_action.action": action})
-
-    eligible_policies = get_eligible_policies(action)
-    if not eligible_policies.exists():
-        # logger.debug("evaluate_action -> None (no eligble policies)")
+    policies = get_eligible_policies(action)
+    if not policies.exists():
         if action.kind != PolicyActionKind.TRIGGER:
-            raise Exception(f"no eligible policies found for governable action '{action}'")
-        else:
-            return None
-
-    # The one and only place a policy's class decides which engine handles
-    # it. Everything below this line, in both engines, is class-agnostic.
-    legacy_policies = eligible_policies.not_instance_of(GeneratedPolicy)
-    generated_policies = eligible_policies.instance_of(GeneratedPolicy)
-
-    # If this is a trigger action, evaluate ALL eligible legacy policies
-    if action.kind == PolicyActionKind.TRIGGER:
-        proposals = []
-        if legacy_policies.exists():
-            matching_policies_proposals = create_prefiltered_proposals(action, legacy_policies, allow_multiple=True)
-            logger.debug("evaluate_action:trigger", extra={"evaluate_action.len(trigger_proposals)": len(matching_policies_proposals)})
-            for proposal in matching_policies_proposals:
-                try:
-                    evaluate_proposal(proposal, is_first_evaluation=True)
-                except Exception as e:
-                    logger.debug(f"{proposal} raised exception {type(e).__name__} {e}")
-                    proposal.delete()
-                else:
-                    proposals.append(proposal)
-        generated_proposals = generated_engine.run_generated_policies(action, generated_policies)
-        return proposals + generated_proposals
-
-    # If this is a governable action, choose ONE legacy policy to evaluate
-    else:
-        # logger.debug("evaluate_action:governable")
-        legacy_winner = None
-        remaining = legacy_policies
-        while remaining.exists():
-            proposal = create_prefiltered_proposals(action, remaining)
-            # logger.debug("evaluate_action:governable evaluating proposal", extra={"evaluate_action.proposal": proposal})
-            if not proposal:
-                # This means that the action didn't pass the filter for ANY policies.
-                logger.warn(f"Governable action {action} did not pass Filter for any eligible policies.")
-                break
-
-            # Run the proposal
-            try:
-                evaluate_proposal(proposal, is_first_evaluation=True)
-            except Exception as e:
-                remaining = remaining.exclude(pk=proposal.policy.pk)
-                logger.debug(f"{proposal} raised exception {type(e).__name__} {e}, choosing a different policy...")
-                proposal.delete()
-                pass
-            else:
-                legacy_winner = proposal
-                break
-
-        generated_proposals = generated_engine.run_generated_policies(action, generated_policies)
-
-        if legacy_winner:
-            return legacy_winner
-
-        # No legacy policy governed this action (including "there were no
-        # eligible legacy policies at all" -- the common case for a
-        # GeneratedPolicy-only community). Multiple generated policies
-        # simultaneously deciding the same action is a conflict the engine
-        # doesn't resolve (see generated_engine); picking the first by id
-        # keeps today's single-generated-policy behavior unchanged.
-        for proposal in generated_proposals:
-            if proposal.status == Proposal.PASSED:
-                return proposal
-        return generated_proposals[0] if generated_proposals else None
-
-
-def create_prefiltered_proposals(action, policies, allow_multiple=False):
-    """
-    Evaluate action against the Filter step in all provided legacy policies,
-    and return the Proposal for the first Policy where the action passed the
-    Filter. Legacy Policy only -- callers must pre-filter out GeneratedPolicy
-    (see evaluate_action).
-
-    If allow_multiple is true, returns a *list* of all Proposals where the action passed the filter (used for Triggers).
-    """
-    from policyengine.models import Policy, Proposal
-
-    # logger.debug("create_prefiltered_proposals", extra={"create_prefiltered_proposals.action": action, "create_prefiltered_proposals.policies": policies})
+            raise PolicyEngineError(f"No installed policy handles '{action}'")
+        return []
+    if not action.pk:
+        action.save()
     proposals = []
     for policy in policies:
-        # logger.debug("create_prefiltered_proposals:policy", extra={"create_prefiltered_proposals.policy": policy})
-        proposal = Proposal(policy=policy, action=action, status=Proposal.PROPOSED)
-        context = EvaluationContext(proposal, is_first_evaluation=True)
+        proposal = Proposal.objects.create(
+            policy=policy, action=action, status=Proposal.PROPOSED
+        )
         try:
-            passed_filter = exec_code_block(policy.filter, context, Policy.FILTER)
-        except Exception as e:
-            # Log unhandled exception to the db, so policy author can view it in the UI.
-            context.logger.error(f"Exception in 'filter': {str(e)}")
-            # If there was an exception raised in 'filter', treat it as if the action didn't pass this policy's filter.
-            continue
-
-        # logger.debug("create_prefiltered_proposals:policy exec filter", extra={"create_prefiltered_proposals.policy.filter": policy.filter, "create_prefiltered_proposals.passed_filter": passed_filter})
-        if passed_filter:
-            # Defer saving trigger actions and proposals until we need to, so we don't bloat the database
-            if not action.pk:
-                action.save()
-            proposal.save()
-            if allow_multiple:
-                proposals.append(proposal)
-            else:
-                logger.debug(f"For action '{action}', choosing policy '{policy}'")
-                return proposal
-
-    if allow_multiple:
+            evaluate_proposal(proposal)
+        except Exception:
+            # Preserve errors for inspection; one bad script does not stop other policies.
+            logger.exception(
+                "Policy %s could not handle action %s", policy.pk, action.pk
+            )
+        proposals.append(proposal)
+    if action.kind == PolicyActionKind.TRIGGER:
         return proposals
-    else:
-        logger.warn(f"No matching policy for {action}")
-        return None
+    return next((p for p in proposals if p.status == Proposal.PASSED), proposals[0])
 
 
-def delete_and_rerun(proposal):
-    """
-    Delete the proposal and re-run evaluate_action for the relevant action.
-    Called when the proposal becomes invalid, because the policy was deleted or is no longer relevant.
-    """
-    action = proposal.action
-    proposal.delete()
-    new_evaluation = evaluate_action(action)
-    return new_evaluation
-
-
-def evaluate_proposal(proposal, is_first_evaluation=False):
-    """
-    Evaluate policy for given action. This can be run repeatedly to check
-    proposed actions -- used both by evaluate_action() above (first
-    evaluation) and by the periodic celery task that re-checks PROPOSED
-    proposals (policyengine.tasks.evaluate_pending_proposals).
-
-    This is the second (and only other) top-level branching point: a
-    GeneratedPolicy proposal is handed straight to generated_engine before
-    anything legacy-specific (EvaluationContext, Metagov, policy.variables)
-    gets built for it, since none of that applies to a generated script.
-    """
-    from policyengine.models import GeneratedPolicy
-    from policyengine import generated_engine
+def evaluate_proposal(proposal):
+    """Claim and deliver the original event at most once, including concurrent calls."""
+    from policyengine.models import Proposal
 
     if not proposal.policy:
-        # This could happen if the Policy has been deleted since the first proposal.
-        raise PolicyDoesNotExist
-
-    if not proposal.policy.is_active:
-        raise PolicyIsNotActive
-
-    if isinstance(proposal.policy, GeneratedPolicy):
-        return generated_engine.evaluate_generated_proposal(proposal)
-
-    context = EvaluationContext(proposal, is_first_evaluation=is_first_evaluation)
-
-    try:
-        return evaluate_proposal_inner(context, is_first_evaluation)
-    except PolicyDoesNotPassFilter:
-        # The policy changed so that the action no longer passes the 'filter' step
-        raise
-    except PolicyCodeError as e:
-        # Log policy code exception to the db, so policy author can view it in the UI.
-        logger.debug(str(e))
-        context.logger.error(str(e))
-        raise
-    except Exception as e:
-        # Log unhandled exception to the db, so policy author can view it in the UI.
-        context.logger.error(f"Unhandled exception: {repr(e)} {e}")
-        raise
-
-
-def evaluate_proposal_inner(context: EvaluationContext, is_first_evaluation: bool):
-    """Evaluate a legacy Policy: run its filter/initialize/check/notify/
-    success/fail code blocks. Only ever reached for a legacy Policy -- see
-    evaluate_proposal(), which routes GeneratedPolicy elsewhere before this
-    is called."""
-    from policyengine.models import Policy, Proposal
-
-    proposal = context.proposal
-    action = proposal.action
-    policy = proposal.policy
-
-    #logger.debug('*')
-    #logger.debug(action.__dict__)
-
-    if not exec_code_block(policy.filter, context, Policy.FILTER):
-        # logger.debug("does not pass filter")
-        raise PolicyDoesNotPassFilter
-
-
-
-    # If policy is being evaluated for the first time, run "initialize" block
-    if is_first_evaluation:
-        # we expect the initialize block to return a dict of variables
-        context.initialize_variables(policy.initialize)
-        # exec_code_block(policy.initialize, context, Policy.INITIALIZE)
-
-    # Run "check" block of policy
-    check_result = exec_code_block(policy.check, context, Policy.CHECK)
-    check_result = sanitize_check_result(check_result) # sanitize so None becomes PROPOSED
-
-    if is_first_evaluation or check_result != Proposal.PROPOSED:
-        # log the check result for first evaluation, or if the proposal is newly completed
-        context.logger.debug(f"Evaluating Proposal {proposal.pk}, check returned {check_result.upper()}")
-
-    if check_result == Proposal.PASSED:
-        logger.debug('Met PASS conditions!')
-        # run "pass" block of policy
-        exec_code_block(policy.success, context, Policy.SUCCESS)
-        # mark proposal as 'passed'
-        proposal._pass_evaluation()
-        assert proposal.status == Proposal.PASSED
-
-        if action._is_executable:
-            action.execute()
-
-    if check_result == Proposal.FAILED:
-        # run "fail" block of policy
-        exec_code_block(policy.fail, context, Policy.FAIL)
-        # mark proposal as 'failed'
-        proposal._fail_evaluation()
-        assert proposal.status == Proposal.FAILED
-
-    # Revert the action if necessary
-    should_revert = (
-        is_first_evaluation and check_result in [Proposal.PROPOSED, Proposal.FAILED] and action._is_reversible
+        raise PolicyDoesNotExist("The policy has been removed")
+    if not proposal.policy.is_active or not proposal.policy.initialized:
+        raise PolicyIsNotActive("The policy is inactive or has not been installed")
+    if not Proposal.objects.filter(
+        pk=proposal.pk, dispatched_at__isnull=True, status=Proposal.PROPOSED
+    ).update(dispatched_at=timezone.now()):
+        proposal.refresh_from_db()
+        return False
+    log = logging.LoggerAdapter(
+        db_logger, {"community": proposal.policy.community, "proposal": proposal}
     )
-
-    if should_revert:
-        context.logger.debug("Reverting action")
-        action._revert()
-
-    # If this action is moving into pending state for the first time, run the Notify block (to start a vote, maybe)
-    if check_result == Proposal.PROPOSED and is_first_evaluation:
-        actstream_action.send(
-            action, verb="was proposed", community_id=action.community.id, action_codename=action.action_type
-        )
-        # Run "notify" block of policy
-        exec_code_block(policy.notify, context, Policy.NOTIFY)
-
-    return True
-
-
-def exec_code_block(code_string: str, context: EvaluationContext, step_name="unknown"):
-    """
-    Execute a policy step with all the available context. Uses restricted safe execution
-    to limit available modules.
-    """
-    # Each item on the EvaluationContext gets passed to the funciton as a keyword argument
-    args = ", ".join(context.__dict__.keys())
-    wrapper_start = f"def {step_name}({args}):\r\n"
-    lines = ["  " + item for item in code_string.splitlines()]
-    code = wrapper_start + "\r\n".join(lines)
-
     try:
-        return execute_user_code(code, step_name, **context.__dict__)
-    except SyntaxError as err:
-        error_class = err.__class__.__name__
-        detail = err.args[0]
-        line_number = err.lineno
-    except Exception as err:
-        error_class = err.__class__.__name__
-        detail = err.args[0]
-        _, _, tb = sys.exc_info()
-        line_number = traceback.extract_tb(tb)[-1][1]
-    else:
-        return
-    if line_number is None:
-        raise PolicyCodeError(step=step_name, message="%s in %s: %s" % (error_class, step_name, detail))
-    else:
-        raise PolicyCodeError(
-            step=step_name, message="%s at line %d of %s: %s" % (error_class, line_number - 1, step_name, detail)
+        script_runtime.dispatch_event(
+            proposal.policy,
+            script_runtime.action_to_event(proposal.action),
+            proposal=proposal,
+            evaluation_context=SimpleNamespace(logger=log),
         )
-
-
-def sanitize_check_result(res):
-    from policyengine.models import Proposal
-
-    if res in [Proposal.PROPOSED, Proposal.PASSED, Proposal.FAILED]:
-        return res
-    return Proposal.PROPOSED
-
-
-def _shim_proposal_function(community_platform, proposal, function_name):
-    """
-    Shim functions that receive the proposal as the first argument.
-    This makes it so the policy author doesn't need to pass the proposal themselves.
-
-    For example, instead of:
-    'slack.initiate_vote(proposal, text="please vote")'
-
-    The policy author can write:
-    'slack.initiate_vote(text="please vote")'
-    """
-    from policyengine.models import Proposal
-
-    # skip if this community doesn't have this function defined
-    if not hasattr(community_platform, function_name):
-        return
-
-    # store the original function that we will shim
-    old_function = getattr(community_platform, function_name)
-
-    # skip if this function doesn't expect 'parameter' as the first arg
-    function_parameters = list(inspect.signature(old_function).parameters.values())
-    if not len(function_parameters) > 1 and function_parameters[1].name == "proposal":
-        return
-
-    # create a shim function that passes the proposal
-    def shim_function(*args, **kwargs):
-        # If proposal was passed in by the policy author, remove it
-        if len(args) > 0 and isinstance(args[0], Proposal):
-            args = args[1:]
-        if kwargs.get("proposal"):
-            del kwargs["proposal"]
-
-        old_function(proposal, *args, **kwargs)
-
-    # set the new function on the community platform object
-    setattr(community_platform, function_name, shim_function)
+    except Exception as exc:
+        proposal.status = Proposal.ERROR
+        proposal.evaluation_error = f"{type(exc).__name__}: {exc}"
+        proposal.save(update_fields=["status", "evaluation_error"])
+        log.error(proposal.evaluation_error)
+        raise
+    return True

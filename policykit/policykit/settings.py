@@ -314,9 +314,9 @@ CELERY_CACHE_BACKEND = 'django-cache'
 CELERY_BEAT_FREQUENCY = 60.0
 
 CELERY_BEAT_SCHEDULE = {
-    # Evaluate pending policy evaluations every minute
-    "evaluate-pending-proposals-beat": {
-        "task": "policyengine.tasks.evaluate_pending_proposals",
+    # Bound the size of stored evaluation logs
+    "clean-up-policy-logs-beat": {
+        "task": "policyengine.tasks.clean_up_logs",
         "schedule": CELERY_BEAT_FREQUENCY,
     },
     # # Poll reddit for updates

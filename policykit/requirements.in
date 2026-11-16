@@ -26,7 +26,6 @@ pathspec
 psycopg2-binary
 pycryptodome
 pyjwt
-pylint
 restrictedpython
 sentry-sdk
 sphinx-immaterial

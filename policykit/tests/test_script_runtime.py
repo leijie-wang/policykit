@@ -1,3 +1,4 @@
+from policyengine.models import Policy
 import datetime
 import json
 import os
@@ -11,7 +12,7 @@ from django.utils import timezone
 
 import tests.utils as TestUtils
 from policyengine import script_runtime
-from policyengine.models import CommunityRole, GeneratedPolicy, PolicyStoreEntry, ScheduledCallback
+from policyengine.models import CommunityRole, PolicyStoreEntry, ScheduledCallback
 from policyengine.script_runtime import PlatformAdapter, PolicyScriptError
 from policyengine.tasks import fire_due_scheduled_callbacks
 
@@ -70,7 +71,7 @@ class ScriptRuntimeTestCase(TestCase):
     def setUp(self):
         self.slack_community, self.user = TestUtils.create_slack_community_and_user(username="U_PROPOSER")
         self.community = self.slack_community.community
-        self.policy = GeneratedPolicy.objects.create(
+        self.policy = Policy.objects.create(
             kind="platform",
             name="channel proposal vote",
             community=self.community,
@@ -132,7 +133,7 @@ class InstallTests(ScriptRuntimeTestCase):
         self.assertEqual(len(self.platform.posts_to("C_SOCIAL")), 1)
 
     def test_import_of_disallowed_module_is_still_rejected(self):
-        policy = GeneratedPolicy.objects.create(
+        policy = Policy.objects.create(
             kind="platform", name="bad import", community=self.community,
             script_code="def setup(ctx):\n    import os\n    ctx.on('message_posted', setup)\n",
         )
@@ -257,11 +258,11 @@ class ProposalFlowTests(ScriptRuntimeTestCase):
 
 class ScheduleContractTests(ScriptRuntimeTestCase):
     def schedule_with(self, body):
-        policy = GeneratedPolicy.objects.create(
+        policy = Policy.objects.create(
             kind="platform", name="schedule contract", community=self.community, script_code=body
         )
         ctx = script_runtime.PolicyRuntimeContext(policy, platform=self.platform)
-        script_runtime.execute_generated_script(body, "setup", ctx)
+        script_runtime.execute_policy_script(body, "setup", ctx)
 
     def test_closure_is_rejected_with_a_pointed_message(self):
         # Matches the generator's real closure pattern: the inner function
@@ -365,7 +366,7 @@ class ActionBridgeTests(ScriptRuntimeTestCase):
     def test_script_runs_a_legacy_action(self):
         from integrations.slack.models import SlackPinMessage
 
-        policy = GeneratedPolicy.objects.create(
+        policy = Policy.objects.create(
             kind="platform", name="pin it", community=self.community, script_code=self.PIN_SCRIPT
         )
         script_runtime.install_script_policy(policy, platform=self.platform)
@@ -476,7 +477,7 @@ class PolicyStoreConcurrencyTests(TransactionTestCase):
 
     def setUp(self):
         self.slack_community, self.user = TestUtils.create_slack_community_and_user(username="U1")
-        self.policy = GeneratedPolicy.objects.create(
+        self.policy = Policy.objects.create(
             kind="platform", name="store test", community=self.slack_community.community, script_code=""
         )
 
@@ -541,7 +542,7 @@ class PolicyStoreConcurrencyTests(TransactionTestCase):
         self.assertEqual(store.get("missing", "fallback"), "fallback")
 
     def test_store_is_scoped_per_policy_not_per_proposal(self):
-        other = GeneratedPolicy.objects.create(
+        other = Policy.objects.create(
             kind="platform", name="other", community=self.slack_community.community, script_code=""
         )
         script_runtime.PolicyStore(self.policy).set("k", "mine")

@@ -486,9 +486,9 @@ The interactive Django shell can be useful when developing and debugging PolicyK
         # Get all pending proposals
         Proposal.objects.filter(status="proposed")
 
-        # Manually run the policy checking task that is executed on a schedule by Celery
-        from policyengine.tasks import evaluate_pending_proposals
-        evaluate_pending_proposals()
+        # Inspect scheduled work without firing callbacks against a live platform
+        from policyengine.models import ScheduledCallback
+        ScheduledCallback.objects.filter(fired_at__isnull=True)
 
         ###### Advanced Commands for debugging Metagov ######
 

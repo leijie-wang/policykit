@@ -1,7 +1,9 @@
-# Generated policy API (for script generators)
+# Script policy API (for script generators)
 
 How an external script generator (e.g. pk-sandbox) learns what a PolicyKit
-generated-policy script can use, and how scripts get deployed. Three pieces:
+script can use, and how scripts get deployed. The URL prefix remains
+`generated_policies` for compatibility with external clients; every deployment
+creates the single `Policy` script model. Three pieces:
 
 | What                                                       | Where                                          | Changes when             |
 | ---------------------------------------------------------- | ---------------------------------------------- | ------------------------ |

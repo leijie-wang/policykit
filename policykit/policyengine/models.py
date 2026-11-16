@@ -48,25 +48,25 @@ class Community(models.Model):
         return self.communityrole_set.all()
 
     def get_policies(self, is_active=True):
-        return BasePolicy.objects.filter(community=self, is_active=is_active).order_by('-modified_at')
+        return Policy.objects.filter(community=self, is_active=is_active).order_by('-modified_at')
 
     def get_platform_policies(self, is_active=True):
         """
         Returns a QuerySet of all platform policies in the community.
         """
-        return BasePolicy.platform_policies.filter(community=self, is_active=is_active).order_by('-modified_at')
+        return Policy.platform_policies.filter(community=self, is_active=is_active).order_by('-modified_at')
 
     def get_constitution_policies(self, is_active=True):
         """
         Returns a QuerySet of all constitution policies in the community.
         """
-        return BasePolicy.constitution_policies.filter(community=self, is_active=is_active).order_by('-modified_at')
+        return Policy.constitution_policies.filter(community=self, is_active=is_active).order_by('-modified_at')
 
     def get_trigger_policies(self, is_active=True):
         """
         Returns a QuerySet of all trigger policies in the community.
         """
-        return BasePolicy.objects.filter(community=self, kind=BasePolicy.TRIGGER, is_active=is_active).order_by('-modified_at')
+        return Policy.objects.filter(community=self, kind=Policy.TRIGGER, is_active=is_active).order_by('-modified_at')
 
     def get_documents(self, is_active=True):
         """
@@ -498,19 +498,26 @@ class Proposal(models.Model):
     PROPOSED = 'proposed'
     FAILED = 'failed'
     PASSED = 'passed'
+    CANCELLED = 'cancelled'
+    ERROR = 'error'
     STATUS = [
         (PROPOSED, 'proposed'),
         (FAILED, 'failed'),
-        (PASSED, 'passed')
+        (PASSED, 'passed'),
+        (CANCELLED, 'cancelled'),
+        (ERROR, 'error'),
     ]
 
     proposal_time = models.DateTimeField(auto_now_add=True)
     """Datetime object representing when the proposal was created."""
 
     status = models.CharField(choices=STATUS, max_length=10)
-    """Status of the proposal. One of PROPOSED, PASSED or FAILED."""
+    """Pending, passed, failed, cancelled by migration, or stopped by a script error."""
 
-    policy = models.ForeignKey('BasePolicy', on_delete=models.SET_NULL, editable=False, blank=True, null=True)
+    dispatched_at = models.DateTimeField(null=True, blank=True)
+    evaluation_error = models.TextField(blank=True, default='')
+
+    policy = models.ForeignKey('Policy', on_delete=models.SET_NULL, editable=False, blank=True, null=True)
     """The policy that is being evaluated."""
 
     action = models.ForeignKey('BaseAction', on_delete=models.CASCADE, editable=False)
@@ -699,9 +706,6 @@ class BaseAction(PolymorphicModel):
     initiator = models.ForeignKey(CommunityUser, models.CASCADE, blank=True, null=True)
     """The ``CommunityUser`` who initiated the action. May not exist if initiated by PolicyKit."""
 
-    is_bundled = models.BooleanField(default=False)
-    """True if the action is part of a bundle."""
-
     kind = None
     """Kind of action. One of 'platform' or 'constitution' or 'trigger'. Do not override."""
 
@@ -871,151 +875,21 @@ class WebhookTriggerAction(TriggerAction):
     def __str__(self):
         return f"Trigger: {self.event_type}"
 
-class PlatformPolicyManager(PolymorphicManager):
+class PlatformPolicyManager(models.Manager):
     def get_queryset(self):
-        return super().get_queryset().filter(kind=BasePolicy.PLATFORM)
+        return super().get_queryset().filter(kind=Policy.PLATFORM)
 
-class ConstitutionPolicyManager(PolymorphicManager):
+class ConstitutionPolicyManager(models.Manager):
     def get_queryset(self):
-        return super().get_queryset().filter(kind=BasePolicy.CONSTITUTION)
+        return super().get_queryset().filter(kind=Policy.CONSTITUTION)
 
 class ActionType(models.Model):
     """The action_type of a BaseAction"""
 
     codename = models.CharField(max_length=30, unique=True)
 
-class PolicyVariable(models.Model):
-    """Policy Variable"""
-
-    NUMBER = 'number'
-    STRING = 'string'
-    FLOAT = 'float'
-    TIMESTAMP = 'timestamp'
-
-    POLICY_VARIABLE_TYPE = [
-        (NUMBER, 'number'),
-        (STRING, 'string'),
-        (FLOAT, 'float'),
-        (TIMESTAMP, 'timestamp')
-    ]
-
-    # TODO: add a SELECT type
-
-    name = models.CharField(blank=False, max_length=100)
-    """The name of the variable."""
-
-    label = models.CharField(blank=False, max_length=100)
-    """The label used in public facing forms."""
-
-    default_value = models.CharField(blank=False, max_length=1000)
-    """The default value assigned to the variable."""
-
-    is_required = models.BooleanField(default=False)
-    """Whether a value for this policy variable is required."""
-
-    value = models.CharField(blank=True, max_length=1000)
-    """The value assigned to the variable."""
-
-    prompt = models.CharField(blank=True, max_length=255)
-    """Help text used in public facing forms."""
-
-    type = models.CharField(choices=POLICY_VARIABLE_TYPE, max_length=30, default=STRING)
-    """Variable type, which should correlate to form ui element."""
-
-    is_list = models.BooleanField(default=False)
-    """Whether the variable is a list. If it is a list of strings or numbers, then they are comma separated without brackets."""
-
-    entity = models.CharField(blank=True, null=True, max_length=100)
-
-    policy = models.ForeignKey("Policy", related_name="variables", on_delete=models.CASCADE)
-    """Variables used in the scope of the policy."""
-
-    def clean(self):
-        if self.is_required and not self.value:
-            raise ValidationError('Variable value is required')
-
-    @staticmethod
-    def convert_variable_types(value, type):
-        if not value:
-            return None
-        elif type == PolicyVariable.NUMBER:
-            return int(value)
-        elif type == PolicyVariable.FLOAT:
-            return float(value)
-        elif type == PolicyVariable.TIMESTAMP or type == PolicyVariable.STRING:
-            return value.strip()
-
-    @staticmethod
-    def embed_value(variable_json, value):
-        """
-            Create a string representation given the value for the variable.
-            While integers, floats should already be ready, we need to add extra brackets for lists.
-            For strings, we need to add quotes.
-        """
-        def embed_single_value(val):
-            if not val:
-                return "None"
-            elif variable_json["type"] == PolicyVariable.NUMBER:
-                return f"{val}"
-            elif variable_json["type"] == PolicyVariable.FLOAT:
-                return f"{val}"
-            elif variable_json["type"] == PolicyVariable.TIMESTAMP or variable_json["type"] == PolicyVariable.STRING:
-                return f"'{val}'"
-        
-        if variable_json["is_list"]:
-            if value is None: 
-                return "None"
-            elif value is "":
-                return ""
-            elif isinstance(value, list):
-                return "[" + ",".join([embed_single_value(val) for val in value]) + "]"
-            else:
-                # If the value is a string, we need to split it into a list
-                # and then embed it
-                values = value.split(",")
-                return "[" + ",".join([embed_single_value(val) for val in values]) + "]"
-        else:
-            return embed_single_value(value)
-
-
-    def to_json(self):
-        return {
-            "name": self.name,
-            "label": self.label,
-            "default_value": self.default_value,
-            "is_required": self.is_required,
-            "value": self.value,
-            "prompt": self.prompt,
-            "type": self.type,
-            "is_list": self.is_list,
-            "entity": self.entity,
-        }
-
-    @staticmethod
-    def get_variable_values(variable_json):
-        values = None
-        if variable_json['is_list'] and variable_json['value']:
-            values = [PolicyVariable.convert_variable_types(val, variable_json['type']) for val in variable_json['value'].split(",")]
-        elif not variable_json['is_list']:
-            values = PolicyVariable.convert_variable_types(variable_json['value'], variable_json['type'])
-        return values
-
-    @staticmethod
-    def validate_value(variable_json, value):
-        if variable_json['is_list']:
-            if not value: # value is None or an empty string
-                return value # this is allowed as this represents the use of default values
-            elif not isinstance(value, list):
-                values = value.split(",")
-                values = [PolicyVariable.convert_variable_types(value, variable_json['type']) for value in values]
-                return values
-            else:
-                return value
-        else:
-            return PolicyVariable.convert_variable_types(value, variable_json['type'])
-
-class BasePolicy(PolymorphicModel):
-    """Shared fields and dispatch interface for both kinds of policy"""
+class Policy(models.Model):
+    """A community policy implemented by one event-driven Python script."""
 
     PLATFORM = 'platform'
     CONSTITUTION = 'constitution'
@@ -1025,7 +899,6 @@ class BasePolicy(PolymorphicModel):
         (CONSTITUTION, 'constitution'),
         (TRIGGER, 'trigger')
     ]
-    # I am wondering whether these policy kinds should move into the old policy class as opposed to here, as i feel our new bot script policy will not have such distinction, especially the trigger one, it is merely defiend by its implementation-level details, whereas the platform versus constitution is still relevant on a high level.
 
     kind = models.CharField(choices=POLICY_KIND, max_length=30)
     """Kind of policy (platform, constitution, or trigger)."""
@@ -1035,7 +908,6 @@ class BasePolicy(PolymorphicModel):
 
     action_types = models.ManyToManyField(ActionType, related_name='policy_set')
     """The action types that this policy applies to."""
-    # similarly, i am not sure whether this is still valid, i feel that our bot script policy will have more trigger points whereas the old policy often just has one or two action types that it applies to. i feel that this is more of a legacy design decision that we should not carry over to the new policy design.
 
     name = models.CharField(max_length=100)
     """The name of the policy."""
@@ -1048,73 +920,6 @@ class BasePolicy(PolymorphicModel):
 
     modified_at = models.DateTimeField(auto_now=True)
     """Datetime object representing the last time the policy was modified."""
-
-    # Managers
-    objects = PolymorphicManager()
-    platform_policies = PlatformPolicyManager()
-    constitution_policies = ConstitutionPolicyManager()
-    # what does these managers class do though?
-
-    def __str__(self):
-        return f"{self.kind.capitalize()} Policy: {self.name}"
-
-
-class Policy(BasePolicy, PolymorphicModel):
-    # if all these maintaining legacy codes is too complex, i will just completely get rid of these old policy classes and just have the new bot script policy class.
-    """
-    Policy defined by the legacy filter/initialize/check/notify/success/fail
-    code blocks.
-    """
-
-    FILTER = 'filter'
-    INITIALIZE = 'initialize'
-    CHECK = 'check'
-    NOTIFY = 'notify'
-    SUCCESS = 'success'
-    FAIL = 'fail'
-
-    filter = models.TextField(blank=True, default='')
-    """The filter code of the policy."""
-
-    initialize = models.TextField(blank=True, default='')
-    """The initialize code of the policy."""
-
-    check = models.TextField(blank=True, default='')
-    """The check code of the policy."""
-
-    notify = models.TextField(blank=True, default='')
-    """The notify code of the policy."""
-
-    success = models.TextField(blank=True, default='')
-    """The pass code of the policy."""
-
-    fail = models.TextField(blank=True, default='')
-    """The fail code of the policy."""
-
-    # TODO(https://github.com/amyxzhang/policykit/issues/341) add back support for policy bundles
-    bundled_policies = models.ManyToManyField("self", blank=True, symmetrical=False, related_name="member_of_bundle")
-    """Policies bundled inside this policy."""
-
-    # Managers
-    objects = PolymorphicManager()
-
-    @property
-    def is_bundled(self):
-        """True if the policy is part of a bundle"""
-        return self.member_of_bundle.count() > 0
-
-    def save(self, *args, **kwargs):
-        super(Policy, self).save(*args, **kwargs)
-
-
-class GeneratedPolicy(BasePolicy, PolymorphicModel):
-    """
-    Policy defined by a generated, event-driven script.
-
-    - Stores single script with a setup(ctx) entry point that registers
-    event point that registers event handlers, schedule callbacks
-    - Bookkeeping: marking the Proposal passed/failed, executing/reverting action
-    """
 
     script_code = models.TextField(blank=True, default='')
     """Python script defining setup(ctx) and any event/schedule handlers it registers."""
@@ -1129,13 +934,27 @@ class GeneratedPolicy(BasePolicy, PolymorphicModel):
     the single setup() run. Persisted rather than rebuilt by re-running
     setup() on each event, so setup()'s own side effects (API calls, store
     writes) happen once at install and not on every incoming action."""
-    # you probably need to explain to me what are this handler_registery does and the initialized one do.
+
 
     # Managers
-    objects = PolymorphicManager()
-    # not sure what this manager does.
+    objects = models.Manager()
+    platform_policies = PlatformPolicyManager()
+    constitution_policies = ConstitutionPolicyManager()
+
     def __str__(self):
-        return f"Generated Policy: {self.name}"
+        return f"{self.kind.capitalize()} Policy: {self.name}"
+
+
+
+
+class PolicyMigrationArchive(models.Model):
+    """Source snapshots from the retired staged runtime; never executed."""
+    source_model = models.CharField(max_length=100)
+    source_pk = models.PositiveIntegerField()
+    data = models.JSONField(default=dict)
+
+    class Meta:
+        unique_together = ('source_model', 'source_pk')
 
 
 class PolicyStoreEntry(models.Model):
@@ -1150,7 +969,7 @@ class PolicyStoreEntry(models.Model):
     its own Proposal and therefore its own DataStore).
     """
 
-    policy = models.ForeignKey('GeneratedPolicy', models.CASCADE, related_name='store_entries')
+    policy = models.ForeignKey('Policy', models.CASCADE, related_name='store_entries')
     key = models.CharField(max_length=255)
     value = models.JSONField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -1172,7 +991,8 @@ class ScheduledCallback(models.Model):
     lambdas and bound methods -- none of them can be reconstructed from a name.
     """
 
-    policy = models.ForeignKey('GeneratedPolicy', models.CASCADE, related_name='scheduled_callbacks')
+    policy = models.ForeignKey('Policy', models.CASCADE, related_name='scheduled_callbacks')
+    proposal = models.ForeignKey('Proposal', models.SET_NULL, null=True, blank=True)
     run_at = models.DateTimeField()
     function_name = models.CharField(max_length=255)
     args = models.JSONField(default=list)
@@ -1266,7 +1086,6 @@ class GovernableActionForm(ModelForm):
             "community",
             "community_revert",
             "community_origin",
-            "is_bundled"
         ]
 
     def __init__(self, *args, **kwargs):

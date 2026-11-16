@@ -64,7 +64,6 @@ class DiscourseCommunity(CommunityPlatform):
                                   'governableaction',
                                   'community_revert',
                                   'community_origin',
-                                  'is_bundled'
                                   ]:
                     obj_fields.append(f.name)
 

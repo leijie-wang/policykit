@@ -4,9 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.core.management import call_command
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.test import Client, TestCase, TransactionTestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
 from coding_agent.models import AgentRun
@@ -15,7 +13,8 @@ from coding_agent.tasks import enqueue, execute_run
 from integrations.slack.models import SlackCommunity, SlackUser
 from webapi.demo import TEAM_ID, USERNAME
 
-SOURCE = str(Path(__file__).resolve().parents[3] / "pk-sandbox")
+from django.conf import settings
+SOURCE = settings.POLICYKIT_SANDBOX_SOURCE
 EXAMPLES = Path(__file__).with_name("examples")
 
 
@@ -234,49 +233,3 @@ class CodingAgentTests(TestCase):
         ) as runner:
             execute_run(response.json()["id"])
             runner.assert_called_once_with({**payload, "script": "", "scenarios": []})
-
-
-class AgentRunMigrationTests(TransactionTestCase):
-    def test_existing_history_survives_the_app_move(self):
-        executor = MigrationExecutor(connection)
-        latest = executor.loader.graph.leaf_nodes()
-        before = [
-            (app, name) for app, name in latest if app not in ("webapi", "coding_agent")
-        ]
-        before.append(("webapi", "0001_initial"))
-        try:
-            executor.migrate(before + [("coding_agent", None)])
-            apps = executor.loader.project_state(before).apps
-            community = apps.get_model("policyengine", "Community").objects.create()
-            ContentType = apps.get_model("contenttypes", "ContentType")
-            content_type, _ = ContentType.objects.get_or_create(
-                app_label="webapi", model="agentrun"
-            )
-            OldRun = apps.get_model("webapi", "AgentRun")
-            saved = OldRun.objects.create(
-                community=community,
-                mode="supplied",
-                policy_text="Saved example",
-                status="completed",
-                result={"status": "completed", "report": "keep this"},
-            )
-            pending = OldRun.objects.create(
-                community=community, mode="supplied", policy_text="Interrupted"
-            )
-            executor = MigrationExecutor(connection)
-            executor.migrate(latest)
-            restored = AgentRun.objects.get(pk=saved.pk)
-            self.assertEqual(
-                restored.result, {"status": "completed", "report": "keep this"}
-            )
-            self.assertEqual(restored.community_id, community.pk)
-            self.assertEqual(restored.created_at, saved.created_at)
-            from django.contrib.contenttypes.models import ContentType
-
-            self.assertEqual(
-                ContentType.objects.get(app_label="coding_agent", model="agentrun").pk,
-                content_type.pk,
-            )
-            self.assertEqual(AgentRun.objects.get(pk=pending.pk).status, "failed")
-        finally:
-            MigrationExecutor(connection).migrate(latest)

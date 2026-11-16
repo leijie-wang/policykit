@@ -60,10 +60,7 @@ function OriginalAuthoring({
   const [reset, setReset] = useState(0);
   const readOnly =
     !session?.user?.is_admin ||
-    (!!policy &&
-      (policy.runtime === "staged" ||
-        policy.initialized !== false ||
-        policy.is_active));
+    (!!policy && (policy.initialized !== false || policy.is_active));
   function tell(type: string, values: Record<string, unknown> = {}) {
     iframe.current?.contentWindow?.postMessage(
       { source: "policykit-shell", type, ...values },
@@ -226,29 +223,25 @@ function OriginalAuthoring({
                 <option value="constitution">Constitutional</option>
                 <option value="trigger">Trigger</option>
               </SelectField>
-              {policy?.runtime === "staged" ? (
-                Object.entries(policy.code_blocks || {}).map(
-                  ([stage, code]) => (
-                    <section key={stage}>
-                      <h3>{stage}</h3>
-                      <pre className="code-view">{code}</pre>
-                    </section>
-                  ),
-                )
-              ) : (
-                <>
-                  <label htmlFor="policy-code">PolicyKit script</label>
-                  <TextArea
-                    id="policy-code"
-                    className="script-editor"
-                    rows={12}
-                    spellCheck={false}
-                    value={draft.code}
-                    onChange={(e) => edit("code", e.target.value)}
-                    maxLength={100000}
-                    readOnly={readOnly}
-                  />
-                </>
+              <>
+                <label htmlFor="policy-code">PolicyKit script</label>
+                <TextArea
+                  id="policy-code"
+                  className="script-editor"
+                  rows={12}
+                  spellCheck={false}
+                  value={draft.code}
+                  onChange={(e) => edit("code", e.target.value)}
+                  maxLength={100000}
+                  readOnly={readOnly}
+                />
+              </>
+              {policy?.needs_rewrite && (
+                <Notice>
+                  This policy used the retired staged format. Its original
+                  source is archived. Write and install a complete script before
+                  reactivating it.
+                </Notice>
               )}
               {!readOnly && (
                 <p className="muted">

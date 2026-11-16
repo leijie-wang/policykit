@@ -53,6 +53,7 @@ class InitiatorSummarySerializer(serializers.Serializer):
 class ProposalSummarySerializer(serializers.Serializer):
     id = serializers.IntegerField()
     status = serializers.CharField()
+    evaluation_error = serializers.CharField()
     proposal_time = serializers.DateTimeField()  # TODO check this is utc
     is_vote_closed = serializers.BooleanField()
     action = ActionSummarySerializer()

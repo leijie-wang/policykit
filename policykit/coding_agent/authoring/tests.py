@@ -5,7 +5,7 @@ from unittest.mock import patch
 from django.core.management import call_command
 from django.test import Client, TestCase, override_settings
 from integrations.slack.models import SlackCommunity, SlackUser
-from policyengine.models import GeneratedPolicy
+from policyengine.models import Policy
 from webapi.demo import USERNAME
 from webapi.models import PolicyAuthoringState
 
@@ -37,7 +37,7 @@ class AuthoringTests(TestCase):
             self.assertEqual(response.status_code, 201, response.content)
             install.assert_not_called()
         policy_id = response.json()['id']
-        draft = GeneratedPolicy.objects.get(pk=policy_id)
+        draft = Policy.objects.get(pk=policy_id)
         self.assertFalse(draft.is_active)
         self.assertFalse(draft.initialized)
         self.assertEqual(response.json()['authoring'], self.state)
@@ -87,7 +87,7 @@ class AuthoringTests(TestCase):
             response = self.post('policies', {**self.payload, 'authoring': state})
             self.assertEqual(response.status_code, 400, response.content)
         self.assertFalse(PolicyAuthoringState.objects.exists())
-        self.assertFalse(GeneratedPolicy.objects.filter(name='Authored draft').exists())
+        self.assertFalse(Policy.objects.filter(name='Authored draft').exists())
 
     def test_invalid_model_output_does_not_return_a_broken_ui_document(self):
         for reply in ({'reply': 'Hello', 'options': {}}, {'reply': 'Hello', 'form': {'blocks': [{'id': 'x', 'type': 'trigger', 'parentId': 'x'}]}}):
@@ -97,10 +97,10 @@ class AuthoringTests(TestCase):
     def test_auth_csrf_community_scope_and_installed_policy_are_preserved(self):
         draft = self.post('policies', self.payload).json()
         other = SlackCommunity.objects.create(team_id='AUTHORING-OTHER', community_name='Other')
-        foreign = GeneratedPolicy.objects.create(community=other.community, name='Private', kind='platform', is_active=False)
+        foreign = Policy.objects.create(community=other.community, name='Private', kind='platform', is_active=False)
         PolicyAuthoringState.objects.create(policy=foreign, data=self.state)
         self.assertEqual(self.client.get(f'/api/app/policies/{foreign.pk}').status_code, 404)
-        active = GeneratedPolicy.objects.get(name='Message review')
+        active = Policy.objects.get(name='Message review')
         self.assertEqual(self.client.put(f'/api/app/policies/{active.pk}', self.payload, content_type='application/json').status_code, 400)
         client = Client(enforce_csrf_checks=True)
         client.force_login(self.user, backend='integrations.slack.auth_backends.SlackBackend')
@@ -185,4 +185,4 @@ class AuthoringTests(TestCase):
             self.assertIn('Record the message', result.json()['policy_text'])
             model.assert_called_once()
         self.assertFalse(AgentRun.objects.exists())
-        self.assertFalse(GeneratedPolicy.objects.filter(name='Authored draft').exists())
+        self.assertFalse(Policy.objects.filter(name='Authored draft').exists())

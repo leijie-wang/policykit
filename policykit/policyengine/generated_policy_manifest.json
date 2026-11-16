@@ -4,7 +4,7 @@
     {
       "name": "ctx.approve",
       "signature": "ctx.approve()",
-      "description": "Approve the action that triggered this evaluation. No-op when there is no triggering action (install / scheduled callback)."
+      "description": "Approve the action that triggered this evaluation. No-op when there is no triggering action (installation or a standalone callback)."
     },
     {
       "name": "ctx.execute_action",

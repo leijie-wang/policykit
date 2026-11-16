@@ -73,4 +73,5 @@ autodoc_default_options = {
 
 def setup(app):
     import subprocess
-    subprocess.call(['python', '../generate-policy-examples.py'])
+    from pathlib import Path
+    subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1] / 'generate-policy-examples.py')], check=True)

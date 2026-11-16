@@ -6,7 +6,6 @@ from django.db import models
 logger = logging.getLogger(__name__)
 
 from policyengine.models import (
-    BasePolicy,
     CommunityDoc,
     CommunityPlatform,
     CommunityRole,
@@ -15,7 +14,6 @@ from policyengine.models import (
     Policy,
     ActionType,
     PolicyActionKind,
-    PolicyVariable
 )
 
 
@@ -282,60 +280,34 @@ class PolicykitRemoveUserRole(ConstitutionAction):
         permissions = (("can_execute_policykitremoveuserrole", "Can execute policykit remove user role"),)
 
 
-class EditorModel(ConstitutionAction):
+class PolicyEditorAction(ConstitutionAction):
+    """A governed change to a policy's complete script."""
     name = models.CharField(max_length=100)
     description = models.TextField(null=True, blank=True)
     action_types = models.ManyToManyField(ActionType)
-    variables = models.JSONField(null=True, blank=True)
-    filter = models.TextField(blank=True, verbose_name="Filter")
-    initialize = models.TextField(blank=True, verbose_name="Initialize")
-    check = models.TextField(blank=True, verbose_name="Check")
-    notify = models.TextField(blank=True, verbose_name="Notify")
-    success = models.TextField(blank=True, verbose_name="Pass")
-    fail = models.TextField(blank=True, verbose_name="Fail")
+    script_code = models.TextField(blank=True, default='')
 
     class Meta:
         abstract = True
 
-    def get_existing_policy_variables(self):
-        if self.variables:
-            vars = [PolicyVariable.objects.filter(pk=id).first() for id in self.variables.keys()]
-            return [var for var in vars if var is not None]
-        else:
-            return []
-
-    def parse_policy_variables(self, validate=True, save=False):
-        existing_variables = self.get_existing_policy_variables()
-
-        for variable in existing_variables:
-            # update variable's value based on variables JSON data, which is keyed by id
-            variable.value = self.variables[f"{variable.pk}"]
-
-            if validate:
-                variable.clean()
-
-            if save:
-                variable.save()
-
     def save_to_policy(self, policy):
-        """
-        Apply the fields on this EditorModel to a Policy, and save it.
-        """
-        policy.community = self.community.community
-        policy.name = self.name
-        policy.description = self.description
-        policy.filter = self.filter
-        policy.initialize = self.initialize
-        policy.check = self.check
-        policy.notify = self.notify
-        policy.success = self.success
-        policy.fail = self.fail
-        policy.save()
-        policy.action_types.set(self.action_types.all())
-        self.parse_policy_variables(save=True)
+        from django.db import transaction
+        from policyengine.script_runtime import install_script_policy
+        if not self.script_code.strip():
+            raise ValueError('A policy script is required; retired staged edits cannot execute.')
+        with transaction.atomic():
+            policy.community = self.community.community
+            policy.name = self.name
+            policy.description = self.description
+            policy.script_code = self.script_code
+            policy.initialized = False
+            policy.handler_registry = {}
+            policy.save()
+            policy.action_types.set(self.action_types.all())
+            install_script_policy(policy)
 
 
-class PolicykitAddPlatformPolicy(EditorModel):
+class PolicykitAddPlatformPolicy(PolicyEditorAction):
     def __str__(self):
         return "Add Platform Policy: " + self.name
 
@@ -347,7 +319,7 @@ class PolicykitAddPlatformPolicy(EditorModel):
         permissions = (("can_execute_addpolicykitplatformpolicy", "Can execute policykit add platform policy"),)
 
 
-class PolicykitAddConstitutionPolicy(EditorModel):
+class PolicykitAddConstitutionPolicy(PolicyEditorAction):
     def __str__(self):
         return "Add Constitution Policy: " + self.name
 
@@ -361,7 +333,7 @@ class PolicykitAddConstitutionPolicy(EditorModel):
         )
 
 
-class PolicykitAddTriggerPolicy(EditorModel):
+class PolicykitAddTriggerPolicy(PolicyEditorAction):
     def __str__(self):
         return "Add Trigger Policy: " + self.name
 
@@ -374,8 +346,8 @@ class PolicykitAddTriggerPolicy(EditorModel):
         permissions = (("can_execute_policykitaddtriggerpolicy", "Can execute policykit add trigger policy"),)
 
 
-class PolicykitChangePlatformPolicy(EditorModel):
-    policy = models.ForeignKey(BasePolicy, models.SET_NULL, null=True)
+class PolicykitChangePlatformPolicy(PolicyEditorAction):
+    policy = models.ForeignKey(Policy, models.SET_NULL, null=True)
 
     def __str__(self):
         return "Change Platform Policy: " + self.name
@@ -388,8 +360,8 @@ class PolicykitChangePlatformPolicy(EditorModel):
         permissions = (("can_execute_policykitchangeplatformpolicy", "Can execute policykit change platform policy"),)
 
 
-class PolicykitChangeConstitutionPolicy(EditorModel):
-    policy = models.ForeignKey(BasePolicy, models.SET_NULL, null=True)
+class PolicykitChangeConstitutionPolicy(PolicyEditorAction):
+    policy = models.ForeignKey(Policy, models.SET_NULL, null=True)
 
     def __str__(self):
         return "Change Constitution Policy: " + self.name
@@ -404,8 +376,8 @@ class PolicykitChangeConstitutionPolicy(EditorModel):
         )
 
 
-class PolicykitChangeTriggerPolicy(EditorModel):
-    policy = models.ForeignKey(BasePolicy, models.SET_NULL, null=True)
+class PolicykitChangeTriggerPolicy(PolicyEditorAction):
+    policy = models.ForeignKey(Policy, models.SET_NULL, null=True)
 
     def __str__(self):
         return "Change Trigger Policy: " + self.name
@@ -419,7 +391,7 @@ class PolicykitChangeTriggerPolicy(EditorModel):
 
 
 class PolicykitRemovePlatformPolicy(ConstitutionAction):
-    policy = models.ForeignKey(BasePolicy, models.SET_NULL, null=True)
+    policy = models.ForeignKey(Policy, models.SET_NULL, null=True)
 
     def __str__(self):
         if self.policy:
@@ -436,7 +408,7 @@ class PolicykitRemovePlatformPolicy(ConstitutionAction):
 
 
 class PolicykitRemoveConstitutionPolicy(ConstitutionAction):
-    policy = models.ForeignKey(BasePolicy, models.SET_NULL, null=True)
+    policy = models.ForeignKey(Policy, models.SET_NULL, null=True)
 
     def __str__(self):
         if self.policy:
@@ -455,7 +427,7 @@ class PolicykitRemoveConstitutionPolicy(ConstitutionAction):
 
 
 class PolicykitRemoveTriggerPolicy(ConstitutionAction):
-    policy = models.ForeignKey(BasePolicy, models.SET_NULL, null=True)
+    policy = models.ForeignKey(Policy, models.SET_NULL, null=True)
 
     def __str__(self):
         if self.policy:
@@ -472,7 +444,7 @@ class PolicykitRemoveTriggerPolicy(ConstitutionAction):
 
 
 class PolicykitRecoverPlatformPolicy(ConstitutionAction):
-    policy = models.ForeignKey(BasePolicy, models.SET_NULL, null=True)
+    policy = models.ForeignKey(Policy, models.SET_NULL, null=True)
 
     def __str__(self):
         if self.policy:
@@ -481,6 +453,8 @@ class PolicykitRecoverPlatformPolicy(ConstitutionAction):
 
     def execute(self):
         assert self.policy.kind == Policy.PLATFORM, "Expected platform policy"
+        if not self.policy.initialized or not self.policy.script_code.strip():
+            raise ValueError('Install a complete script before recovering this policy.')
         self.policy.is_active = True
         self.policy.save()
 
@@ -491,7 +465,7 @@ class PolicykitRecoverPlatformPolicy(ConstitutionAction):
 
 
 class PolicykitRecoverConstitutionPolicy(ConstitutionAction):
-    policy = models.ForeignKey(BasePolicy, models.SET_NULL, null=True)
+    policy = models.ForeignKey(Policy, models.SET_NULL, null=True)
 
     def __str__(self):
         if self.policy:
@@ -500,6 +474,8 @@ class PolicykitRecoverConstitutionPolicy(ConstitutionAction):
 
     def execute(self):
         assert self.policy.kind == Policy.CONSTITUTION, "Expected constitution policy"
+        if not self.policy.initialized or not self.policy.script_code.strip():
+            raise ValueError('Install a complete script before recovering this policy.')
         self.policy.is_active = True
         self.policy.save()
 
@@ -510,7 +486,7 @@ class PolicykitRecoverConstitutionPolicy(ConstitutionAction):
 
 
 class PolicykitRecoverTriggerPolicy(ConstitutionAction):
-    policy = models.ForeignKey(BasePolicy, models.SET_NULL, null=True)
+    policy = models.ForeignKey(Policy, models.SET_NULL, null=True)
 
     def __str__(self):
         if self.policy:
@@ -519,6 +495,8 @@ class PolicykitRecoverTriggerPolicy(ConstitutionAction):
 
     def execute(self):
         assert self.policy.kind == Policy.TRIGGER, "Expected trigger policy"
+        if not self.policy.initialized or not self.policy.script_code.strip():
+            raise ValueError('Install a complete script before recovering this policy.')
         self.policy.is_active = True
         self.policy.save()
 

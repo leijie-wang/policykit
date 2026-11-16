@@ -5,24 +5,14 @@
     {
       "name": "All Platform Actions Pass",
       "description": "All platform actions pass automatically",
-      "filter": "return True",
-      "initialize": "pass",
-      "check": "return PASSED",
-      "notify": "pass",
-      "success": "pass",
-      "fail": "pass"
+      "script_code": "def setup(ctx):\n    ctx.on(\"*\", decide)\n\ndef decide(event, ctx):\n    ctx.approve()\n"
     }
   ],
   "constitution_policies": [
     {
       "name": "All Constitution Actions Pass",
       "description": "All constitution actions pass automatically",
-      "filter": "return True",
-      "initialize": "pass",
-      "check": "return PASSED",
-      "notify": "pass",
-      "success": "pass",
-      "fail": "pass"
+      "script_code": "def setup(ctx):\n    ctx.on(\"*\", decide)\n\ndef decide(event, ctx):\n    ctx.approve()\n"
     }
   ],
   "roles": [

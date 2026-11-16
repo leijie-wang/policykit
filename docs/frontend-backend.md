@@ -27,7 +27,7 @@ flowchart LR
 | React | Pages, forms, navigation, result display | `frontend/src/App.tsx`, `frontend/src/pages/` |
 | Django | Login, authorization, community records, governed changes, saved agent runs | `policykit/webapi/`, existing `policykit/policyengine/api_views.py` |
 | Coding-agent Django app | Script generation, scenario testing, revision, and saved reports | `policykit/coding_agent/` |
-| Policy runtime | Installed scripts, registrations, proposals, persistent state, callbacks | `policykit/policyengine/script_runtime.py`, `generated_engine.py` |
+| Policy runtime | Installed scripts, registrations, proposals, persistent state, callbacks | `policykit/policyengine/script_runtime.py`, `engine.py` |
 | Platform integrations | Real community events and platform operations | `policykit/integrations/` |
 
 The browser uses relative `/api/...` requests. Vite proxies these and OAuth

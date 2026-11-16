@@ -1,8 +1,10 @@
-.. _start:
+Policy Runtime Context
+======================
 
-EvaluationContext
-=================
+Handlers receive ``ctx`` rather than injected stage globals.
 
+.. autoclass:: policyengine.script_runtime.PolicyRuntimeContext
+   :members:
 
-.. autoclass:: policyengine.engine.EvaluationContext
-  :members:
+.. autoclass:: policyengine.script_runtime.PolicyStore
+   :members:

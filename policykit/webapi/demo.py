@@ -7,7 +7,7 @@ from django.core.exceptions import PermissionDenied
 from django.utils import timezone
 
 from policyengine import script_runtime
-from policyengine.models import GeneratedPolicy, Proposal, WebhookTriggerAction
+from policyengine.models import Policy, Proposal, WebhookTriggerAction
 from webapi.models import DemoEvent
 
 TEAM_ID = "POLICYKIT_LOCAL_DEMO"
@@ -86,7 +86,7 @@ class LocalDemoAdapter(script_runtime.PlatformAdapter):
 
 def replay_event(user, policy, text, channel="C_GENERAL"):
     require_demo(user)
-    if not isinstance(policy, GeneratedPolicy) or not policy.is_active:
+    if not isinstance(policy, Policy) or not policy.is_active:
         raise ValueError("Select an active script policy")
     adapter = LocalDemoAdapter()
     event = SimpleNamespace(type="message_posted", actor_id=user.username,

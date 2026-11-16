@@ -88,7 +88,7 @@ in Django under their community; another community cannot read them. Runs that
 are interrupted are marked failed after their execution deadline when next polled.
 Queued jobs and inputs are stored in Django; results survive web-server restarts.
 There is no separate agent HTTP service or service token. See the
-[coding-agent app](../policykit/coding_agent/README.md) for the temporary runner boundary.
+[coding-agent app](coding-agent.md) for the temporary runner boundary.
 
 ## Start the tested native stack
 
@@ -181,8 +181,8 @@ tests. Existing policies without authoring data open with their code available.
 under **Policy tools → Scenario tests** (`/tools/scenarios`). Brian's generated
 scripts are test results, not automatically installed PolicyKit scripts. The
 runtime adapter remains separate work. Source provenance and port boundaries are
-in [the frontend module](../frontend/src/policy-authoring/README.md) and
-[the Django authoring module](../policykit/coding_agent/authoring/README.md).
+in [the frontend module](policy-authoring-frontend.md) and
+[the Django authoring module](policy-authoring-backend.md).
 
 ## Enable generation later
 

@@ -1,4 +1,4 @@
-# From kevvnbk/policy-llm at cca07ca; see README.md in this directory.
+# From kevvnbk/policy-llm at cca07ca; see docs/policy-authoring-backend.md at the repository root.
 
 DEMO_SYSTEM_PROMPT = """
 You are a policy configuration assistant for online communities (Slack, Discord, etc.).

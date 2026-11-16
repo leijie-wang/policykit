@@ -5,7 +5,7 @@ generated-policy script can use, and how scripts get deployed. Three pieces:
 
 | What                                                       | Where                                          | Changes when             |
 | ---------------------------------------------------------- | ---------------------------------------------- | ------------------------ |
-| **Capabilities manifest**: `ctx` methods, events, actions  | `generated_policy_manifest.json` (this folder) | PolicyKit's code changes |
+| **Capabilities manifest**: `ctx` methods, events, actions  | `policykit/policyengine/generated_policy_manifest.json` | PolicyKit's code changes |
 | **Deployment context**: platform, channels, roles, members | `GET /api/generated_policies/context`          | The community changes    |
 | **Deploy**: install a generated script                     | `POST /api/generated_policies/deploy`          | n/a                      |
 

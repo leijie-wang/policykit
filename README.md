@@ -6,6 +6,8 @@ PolicyKit is a governance-authoring application built with [PolicyKit](https://p
 
 PolicyKit currently supports governance-authoring on Slack, Reddit, and Discourse through custom-coded policies for each platform. See the [PolicKit documentation](https://policykit.readthedocs.io/en/latest/writing_policies.html) for more information on how to write a policy, and the Metagov [Gateway documentation](https://docs.metagov.org/en/latest/driver_tutorial.html) on how to extend those policies using the Gateway plugins. Discord support is in development.
 
+See the [documentation index](docs/README.md) for development, authoring, integrations, and local-file guidance.
+
 ## Installing and Developing PolicyKit
 
 This branch has a standalone React frontend, a Django API backend with a `coding_agent` app for script generation and testing. Start the local playground with:

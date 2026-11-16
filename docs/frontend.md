@@ -1,17 +1,18 @@
 # PolicyKit frontend
 
-Standalone React + TypeScript + Vite application. Kevin's existing React screens
-are components in one routed app; Django supplies JSON and does not mount them
-inside templates. `src/App.tsx` owns navigation; `src/pages/` contains policy
-review, the agent workbench and community setup. API calls use session cookies
-and CSRF through the Vite proxy.
+The frontend owns React community pages and Kevin's retained original authoring
+page. `frontend/src/App.tsx` owns routing. `frontend/src/policy-authoring/` embeds
+Kevin's frontend-owned HTML/CSS/JavaScript in a same-origin frame, preserving his
+layout; Django supplies authenticated APIs. See the [authoring integration](policy-authoring-frontend.md).
+
+Paths below are relative to `frontend/` unless stated otherwise.
 
 Start the full local system with `python3 scripts/dev.py setup` then
 `python3 scripts/dev.py up` from the repository root. Open
 http://localhost:5173 and choose **Open local playground**.
 
 For frontend-only development, keep the backend running and use `npm ci` followed
-by `npm run dev` here. `POLICYKIT_BACKEND_URL` changes the proxy target (default
+by `npm run dev` in `frontend/`. `POLICYKIT_BACKEND_URL` changes the proxy target (default
 `http://127.0.0.1:8000`). Do not put provider secrets in frontend variables.
 
 - `npm run build`: TypeScript check and production assets in `dist/`.
@@ -19,12 +20,13 @@ by `npm run dev` here. `POLICYKIT_BACKEND_URL` changes the proxy target (default
 - `npm run test:e2e`: Playwright tests against the running local playground.
   Install Chromium first with `npx playwright install chromium`.
 
-See [the architecture and local setup guide](../docs/frontend-backend.md) for
+See [the architecture and local setup guide](frontend-backend.md) for
 service boundaries, sample policies, backend configuration and known limits.
 
 ## Shared UI conventions
 
-Keep the frontend consistent by composing the existing components:
+Keep the React community pages consistent by composing the existing components.
+Kevin's retained authoring page intentionally keeps its original styles:
 
 - `src/tokens.css` is the source for the PolicyKit palette, typography, radii,
   and spacing. Both Tailwind aliases and the React Aria controls use these tokens.

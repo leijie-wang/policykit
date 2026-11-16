@@ -5,10 +5,13 @@ policy, the agent produces a script and scenarios, runs them, and can revise the
 script based on failures. Supplied scripts and scenarios work without model calls.
 It does not install policies or govern live community actions.
 
+Paths below are relative to `policykit/coding_agent/`. See also the
+[authoring API adapter](policy-authoring-backend.md).
+
 ## Structure
 
 - `views.py` / `urls.py`: authenticated, community-scoped APIs, still available at
-  `/api/app/agent/...` so the current React workbench keeps working.
+  `/api/app/agent/...` for the authoring page and scenario-test tools.
 - `models.py`: durable `AgentRun` inputs, status, and reports. The existing database
   table is retained to preserve completed run history when moving from `webapi`.
 - `tasks.py`: enqueue after database commit; execute on the `coding_agent` Celery

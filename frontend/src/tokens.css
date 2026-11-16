@@ -1,19 +1,29 @@
 /* PolicyKit's shared palette. Keep literal UI colors in this file. */
 :root {
+  --pk-slack: #4a154b;
+  --pk-auth-blue: #aacbfa;
+  --pk-auth-lavender: #eddcfb;
   --pk-brand: #4451b2;
   --pk-brand-hover: #2f387b;
   --pk-brand-mid: #7282f9;
   --pk-brand-border: #cdd3ff;
   --pk-brand-soft: #f2f4ff;
-  --pk-canvas: #f8f9fc;
+  --pk-canvas: #ffffff;
   --pk-surface: #ffffff;
-  --pk-surface-subtle: #f5f6fa;
-  --pk-surface-hover: #eef0f6;
+  --pk-surface-subtle: #f8f9fa;
+  --pk-surface-hover: #f1f4f6;
   --pk-text: #191f24;
   --pk-text-muted: #52677a;
   --pk-text-subtle: #667c93;
   --pk-border: #dce1ea;
   --pk-border-strong: #b2bbc9;
+  --pk-rule: #f1f4f6;
+  --pk-sidebar: #191f24;
+  --pk-sidebar-active: #35434f;
+  --pk-sidebar-text: #d2d2d2;
+  --pk-sidebar-muted: #b2bbc3;
+  --pk-timestamp: #b2bbc3;
+  --pk-overlay: rgb(0 0 0 / 25%);
   --pk-on-brand: #ffffff;
   --pk-success: #326342;
   --pk-success-soft: #edf6ef;
@@ -24,8 +34,8 @@
   --pk-danger-soft: #fff2ef;
   --pk-danger-border: #edc5bd;
   --pk-disabled: #e6e9ef;
-  --pk-radius-control: 7px;
-  --pk-radius-panel: 12px;
+  --pk-radius-control: 4px;
+  --pk-radius-panel: 8px;
   --pk-space-1: 4px;
   --pk-space-2: 8px;
   --pk-space-3: 12px;

@@ -13,64 +13,6 @@ import { Link, useParams } from "react-router-dom";
 import { api, type PolicyRecord } from "../api";
 import { useSession } from "../session";
 import { queryClient } from "../query";
-export function PoliciesPage() {
-  const { data, isPending, error } = useQuery({
-    queryKey: ["policies"],
-    queryFn: () => api<PolicyRecord[]>("/api/app/policies"),
-  });
-  return (
-    <Page>
-      <PageHeading
-        title={<>Policies</>}
-        description={<>Review what’s running and explore how it behaves.</>}
-        eyebrow={
-          <>
-            <p className="eyebrow">COMMUNITY RULES</p>
-          </>
-        }
-        actions={
-          <>
-            <Button asChild variant="solid">
-              <Link to="/workbench">Open workbench</Link>
-            </Button>
-          </>
-        }
-      />
-      {isPending && <p>Loading policies…</p>}
-      {error && (
-        <Notice role="alert" tone="error">
-          {error.message}
-        </Notice>
-      )}
-      <div className="policy-grid">
-        {data?.map((policy) => (
-          <Panel key={policy.id} asChild className="policy-card">
-            <Link to={`/policies/${policy.id}`}>
-              <Badge
-                className={`status-chip ${policy.is_active ? "" : "inactive"}`}
-              >
-                {policy.is_active ? "Active" : "Inactive"}
-              </Badge>
-              <h2>{policy.name}</h2>
-              <p>{policy.description || "No description yet."}</p>
-              <div className="card-foot">
-                <span>
-                  {policy.runtime === "staged"
-                    ? "Staged policy"
-                    : "Script policy"}
-                </span>
-                <span aria-hidden>View policy →</span>
-              </div>
-            </Link>
-          </Panel>
-        ))}
-      </div>
-      {data?.length === 0 && (
-        <Notice tone="info">This community has no policies yet.</Notice>
-      )}
-    </Page>
-  );
-}
 type Replay = {
   status: string;
   messages: {
@@ -122,10 +64,11 @@ export function PolicyPage() {
       </Notice>
     );
   const data = policy.data;
+  const isDraft = data.runtime !== "staged" && data.initialized === false;
   return (
     <Page>
-      <Link className="back-link" to="/policies">
-        ← All policies
+      <Link className="back-link" to="/">
+        ← Home
       </Link>
       <PageHeading
         title={<>{data.name}</>}
@@ -135,25 +78,39 @@ export function PolicyPage() {
             <Badge
               className={`status-chip ${data.is_active ? "" : "inactive"}`}
             >
-              {data.is_active ? "Active" : "Inactive"}
+              {isDraft ? "Draft" : data.is_active ? "Active" : "Inactive"}
             </Badge>
           </>
         }
         actions={
           <>
-            <Button
-              isDisabled={lifecycle.isPending}
-              onPress={() =>
-                lifecycle.mutate(data.is_active ? "remove" : "recover")
-              }
-              type="button"
-              variant="outline"
-            >
-              Propose {data.is_active ? "removal" : "recovery"}
-            </Button>
+            {isDraft ? (
+              session?.user?.is_admin && (
+                <Button asChild variant="outline">
+                  <Link to={`/policies/${data.id}/edit`}>Edit draft</Link>
+                </Button>
+              )
+            ) : (
+              <Button
+                isDisabled={lifecycle.isPending}
+                onPress={() =>
+                  lifecycle.mutate(data.is_active ? "remove" : "recover")
+                }
+                type="button"
+                variant="outline"
+              >
+                Propose {data.is_active ? "removal" : "recovery"}
+              </Button>
+            )}
           </>
         }
       />
+      {isDraft && (
+        <Notice>
+          This draft has not been installed. Its code and event handlers are not
+          running.
+        </Notice>
+      )}
       {submitted && (
         <Notice role="status" tone="info">
           Change proposed through your community’s governance process.
@@ -183,7 +140,23 @@ export function PolicyPage() {
           )}
         </Panel>
         <div className="panel-stack">
-          {data.handlers && (
+          <Panel>
+            <h2>Policy details</h2>
+            <p>
+              Type:{" "}
+              {data.kind === "constitution"
+                ? "Constitutional"
+                : data.kind === "trigger"
+                  ? "Trigger"
+                  : "Platform"}
+            </p>
+            <p>
+              {data.runtime === "staged"
+                ? "Staged policy"
+                : "Bot script policy"}
+            </p>
+          </Panel>
+          {!isDraft && data.handlers && (
             <Panel>
               <h2>Listening for</h2>
               {Object.keys(data.handlers).map((event) => (
@@ -241,7 +214,7 @@ export function PolicyPage() {
                 )}
               </Panel>
             )}
-          {data.store && (
+          {!isDraft && data.store && (
             <Panel>
               <h2>Saved state</h2>
               <pre className="json-view">

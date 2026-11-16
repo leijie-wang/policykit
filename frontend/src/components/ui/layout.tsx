@@ -2,24 +2,54 @@ import {
   type HTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
+  type TableHTMLAttributes,
 } from "react";
 import { Link } from "react-router-dom";
 import { Slot } from "../../react-aria-components-tailwind-starter/slot";
+import { Button } from "../../react-aria-components-tailwind-starter/button";
+import slackLogo from "../../assets/slack.svg";
 import logo from "../../assets/policykit-logo.svg";
+import navigationLogo from "../../assets/policykit-nav.svg";
 
-export function Brand({ linked = false }: { linked?: boolean }) {
+export function Brand({
+  linked = false,
+  navigation = false,
+}: {
+  linked?: boolean;
+  navigation?: boolean;
+}) {
   const content = (
     <>
-      <img src={logo} width={44} height={33} alt="" />
-      <span>PolicyKit</span>
+      <img
+        src={navigation ? navigationLogo : logo}
+        width={navigation ? 57 : 44}
+        height={navigation ? 56 : 33}
+        alt=""
+      />
+      {!navigation && <span>PolicyKit</span>}
     </>
   );
   return linked ? (
-    <Link className="workspace-brand" to="/" aria-label="PolicyKit home">
+    <Link
+      className={`workspace-brand ${navigation ? "navigation-brand" : ""}`}
+      to="/"
+      aria-label="PolicyKit home"
+    >
       {content}
     </Link>
   ) : (
     <div className="workspace-brand">{content}</div>
+  );
+}
+
+export function DataTable({
+  className = "",
+  ...props
+}: TableHTMLAttributes<HTMLTableElement>) {
+  return (
+    <div className="table-scroll">
+      <table {...props} className={`data-table ${className}`} />
+    </div>
   );
 }
 
@@ -97,10 +127,22 @@ export function Notice({
 export function AuthPage({ children }: { children: ReactNode }) {
   return (
     <main className="login-page">
-      <section className="login-card">
-        <Brand />
-        {children}
-      </section>
+      <div className="auth-gradient" aria-hidden="true" />
+      <section className="login-card">{children}</section>
     </main>
+  );
+}
+
+export function SlackButton({ connect = false }: { connect?: boolean }) {
+  return (
+    <Button asChild variant="solid" color="slack" size="lg">
+      <a
+        className="auth-platform-button"
+        href={`/authorize_platform/?platform=slack&type=${connect ? "app" : "user"}`}
+      >
+        <img src={slackLogo} alt="" width={36} height={36} />
+        {connect ? "Connect with Slack" : "Sign in with Slack"}
+      </a>
+    </Button>
   );
 }

@@ -18,7 +18,8 @@ export async function api<T>(
     throw new Error(
       typeof body === "string"
         ? body
-        : body.detail || body.error || `Request failed (${response.status})`,
+        : (Array.isArray(body) ? body.join(" ") : body.detail || body.error) ||
+          `Request failed (${response.status})`,
     );
   }
   return body as T;
@@ -29,7 +30,7 @@ export type Session = {
   local_demo: boolean;
   csrf_token: string;
   user?: { id: number; name: string; is_admin: boolean };
-  community?: { id: number; name: string };
+  community?: { id: number; name: string; platform?: string };
 };
 
 export type PolicyRecord = {
@@ -39,6 +40,7 @@ export type PolicyRecord = {
   kind: string;
   runtime: string;
   is_active: boolean;
+  initialized?: boolean;
   script_code?: string;
   code_blocks?: Record<string, string>;
   handlers?: Record<string, string[]>;

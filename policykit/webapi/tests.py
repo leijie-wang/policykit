@@ -1,6 +1,5 @@
 import json
 from unittest.mock import patch
-from uuid import uuid4
 
 from django.core.management import call_command
 from django.test import Client, TestCase, override_settings
@@ -8,7 +7,6 @@ from django.test import Client, TestCase, override_settings
 from integrations.slack.models import SlackCommunity, SlackUser
 from policyengine.models import CommunityRole, GeneratedPolicy, Proposal
 from webapi.demo import TEAM_ID, USERNAME
-from webapi.models import AgentRun
 
 
 @override_settings(POLICYKIT_LOCAL_DEMO=True)
@@ -55,37 +53,6 @@ class WebApiTests(TestCase):
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.json()["messages"][0]["text"], "Report received. Thank you.")
 
-    def test_run_cannot_accept_browser_credentials_or_empty_scenarios(self):
-        with patch("webapi.views.call_agent") as agent:
-            for payload in ({"policy_text": "test", "aws_secret_access_key": "not-a-real-secret"},
-                            {"policy_text": "test", "script": "pass", "scenarios": []}):
-                self.assertEqual(self.client.post("/api/app/agent/runs", payload, content_type="application/json").status_code, 400)
-            agent.assert_not_called()
-
-    def test_agent_results_are_saved_and_scoped_to_the_community(self):
-        upstream = str(uuid4())
-        payload = {"policy_text": "Example", "script": "def setup(ctx): pass", "scenarios": [
-            {"name": "Example scenario", "assertions": [{"type": "store_equals", "expected": {"key": "missing", "value": None}}]}]}
-        with patch("webapi.views.call_agent", return_value={"id": upstream, "status": "queued"}):
-            response = self.client.post("/api/app/agent/runs", payload, content_type="application/json")
-        self.assertEqual(response.status_code, 202)
-        run_id = response.json()["id"]
-        result = {"status": "completed", "stages": {"report": {"status": "completed", "output": {"all_passed": True}}}}
-        with patch("webapi.views.call_agent", return_value=result):
-            self.assertEqual(self.client.get(f"/api/app/agent/runs/{run_id}").json()["status"], "completed")
-        with patch("webapi.views.call_agent") as agent:
-            self.assertEqual(self.client.get(f"/api/app/agent/runs/{run_id}").json()["result"], result)
-            agent.assert_not_called()
-        other = SlackCommunity.objects.create(team_id="OTHER", community_name="Other")
-        foreign = AgentRun.objects.create(community=other.community, mode="supplied", policy_text="Private")
-        self.assertEqual(self.client.get(f"/api/app/agent/runs/{foreign.pk}").status_code, 404)
-        self.assertEqual(len(self.client.get("/api/app/agent/runs").json()), 1)
-
-    def test_members_cannot_submit_agent_runs(self):
-        member = SlackUser.objects.get(username="demo-alex")
-        self.client.force_login(member, backend="integrations.slack.auth_backends.SlackBackend")
-        self.assertEqual(self.client.post("/api/app/agent/runs", {}, content_type="application/json").status_code, 403)
-
     def test_roles_use_governed_actions(self):
         response = self.client.post("/api/app/roles", {"operation": "add", "name": "Reviewers", "permissions": []}, content_type="application/json")
         self.assertEqual(response.status_code, 201)
@@ -114,3 +81,57 @@ class WebApiTests(TestCase):
     def test_demo_has_no_live_platform_action_route(self):
         result = self.client.post("/api/app/actions/slack/slackpostmessage", {"text": "test", "channel": "C_GENERAL"}, content_type="application/json")
         self.assertEqual(result.status_code, 400)
+
+    def test_bot_script_draft_is_saved_without_running_or_activating_it(self):
+        payload = {"name": "Draft review", "description": "Review new posts", "kind": "constitution",
+                   "script_code": "def setup(ctx):\n    raise RuntimeError('must not run while saving')\n"}
+        with patch("policyengine.script_runtime.install_script_policy") as install:
+            response = self.client.post("/api/app/policies", payload, content_type="application/json")
+            install.assert_not_called()
+        self.assertEqual(response.status_code, 201)
+        draft = GeneratedPolicy.objects.get(pk=response.json()["id"])
+        self.assertFalse(draft.is_active)
+        self.assertFalse(draft.initialized)
+        self.assertEqual(draft.handler_registry, {})
+        self.assertFalse(draft.store_entries.exists())
+        dashboard = self.client.get("/api/dashboard").json()
+        self.assertTrue(any(item["id"] == draft.pk and item["is_draft"] for item in dashboard["constitution_policies"]))
+        payload["name"] = "Updated draft"
+        self.assertEqual(self.client.put(f"/api/app/policies/{draft.pk}", payload, content_type="application/json").status_code, 200)
+        draft.refresh_from_db()
+        self.assertEqual(draft.name, "Updated draft")
+        response = self.client.post(f"/api/app/policies/{draft.pk}/lifecycle", {"operation": "recover"}, content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+        draft.refresh_from_db()
+        self.assertFalse(draft.is_active)
+
+    def test_draft_validation_and_editing_cannot_bypass_scope_or_activation(self):
+        payload = {"name": "Draft", "script_code": "def setup(ctx): pass"}
+        count = GeneratedPolicy.objects.count()
+        for invalid in ({**payload, "script_code": "def broken:"}, {**payload, "script_code": "pass"},
+                        {**payload, "name": " "}, {**payload, "is_active": True}, {**payload, "kind": "unknown"}):
+            self.assertEqual(self.client.post("/api/app/policies", invalid, content_type="application/json").status_code, 400)
+        self.assertEqual(GeneratedPolicy.objects.count(), count)
+        active = GeneratedPolicy.objects.first()
+        self.assertEqual(self.client.put(f"/api/app/policies/{active.pk}", payload, content_type="application/json").status_code, 400)
+        other = SlackCommunity.objects.create(team_id="FOREIGN-DRAFT", community_name="Other")
+        foreign = GeneratedPolicy.objects.create(community=other.community, name="Private", kind="platform", is_active=False)
+        self.assertEqual(self.client.put(f"/api/app/policies/{foreign.pk}", payload, content_type="application/json").status_code, 404)
+        member = SlackUser.objects.get(username="demo-alex")
+        self.client.force_login(member, backend="integrations.slack.auth_backends.SlackBackend")
+        self.assertEqual(self.client.post("/api/app/policies", payload, content_type="application/json").status_code, 403)
+        self.client.logout()
+        self.assertEqual(self.client.post("/api/app/policies", payload, content_type="application/json").status_code, 403)
+
+    def test_sample_activity_is_opt_in_read_only_and_marked(self):
+        from django_db_logger.models import EvaluationLog
+        from policyengine.models import GovernableAction
+        counts = lambda: (Proposal.objects.count(), EvaluationLog.objects.count(), GovernableAction.objects.count())
+        before = counts()
+        for enabled in (False, True, False):
+            with override_settings(POLICYKIT_PREVIEW_ACTIVITY=enabled):
+                proposals = self.client.get("/api/dashboard").json()["completed_proposals"]
+                logs = self.client.get("/api/logs").json()["logs"]
+                self.assertEqual(sum(bool(item.get("is_preview")) for item in proposals), 4 if enabled else 0)
+                self.assertEqual(sum(bool(item.get("is_preview")) for item in logs), 4 if enabled else 0)
+                self.assertEqual(counts(), before)

@@ -13,7 +13,7 @@ import { AsChildProps, Slot } from "./slot";
 import { SpinnerIcon } from "./icons/outline/spinner";
 import { NonFousableTooltipTarget, Tooltip, TooltipTrigger } from "./tooltip";
 
-type Color = "accent" | "red" | "green";
+type Color = "accent" | "red" | "green" | "slack";
 
 type Size = "sm" | "md" | "lg";
 

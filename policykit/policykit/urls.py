@@ -1,4 +1,3 @@
-from django.apps import apps
 from django.conf import settings
 from django.conf.urls import include, url
 from django.contrib import admin
@@ -63,10 +62,13 @@ urlpatterns = [
     path('api/generated_policies/context', policyapiviews.generated_policy_context),
 ]
 
-if apps.is_installed("pattern_library"):
-    urlpatterns += [
-        path("pattern-library/", include("pattern_library.urls")),
-    ]
+if settings.POLICYKIT_SERVE_STATIC:
+    from django.views.static import serve
+
+    urlpatterns.append(re_path(
+        r'^backend-static/(?P<path>.*)$', serve,
+        {'document_root': settings.STATIC_ROOT},
+    ))
 
 if settings.DEBUG_TOOLBAR:
     urlpatterns.append(path('__debug__/', include('debug_toolbar.urls')))

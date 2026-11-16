@@ -31,7 +31,6 @@ env = environ.Env(
     # DEV SECRET! override by setting DJANGO_SECRET_KEY in .env file
     DJANGO_SECRET_KEY=(str, 'kg=&9zrc5@rern2=&+6yvh8ip0u7$f=k_zax**bwsur_z7qy+-'),
     SENTRY_SERVER_DSN=(str, None),
-    SENTRY_CLIENT_SCRIPT=(str, None),
     DJANGO_DEBUG_TOOLBAR=(bool, False),
     DJANGO_SILK=(bool, False),
     FORCE_SLACK_LOGIN=(str, None),
@@ -50,7 +49,6 @@ ALLOWED_HOSTS = env.list("ALLOWED_HOSTS")
 SERVER_URL = env("SERVER_URL")
 SECRET_KEY = env("DJANGO_SECRET_KEY")
 SENTRY_SERVER_DSN = env("SENTRY_SERVER_DSN")
-SENTRY_CLIENT_SCRIPT = env("SENTRY_CLIENT_SCRIPT")
 LOGIN_URL = "/login"
 DEBUG_TOOLBAR = env("DJANGO_DEBUG_TOOLBAR")
 DJANGO_SILK = env("DJANGO_SILK")
@@ -112,15 +110,15 @@ INSTALLED_APPS = [
     'policyengine',
     'constitution',
     'webapi',
-    'pattern_library',
+    'coding_agent',
     "rest_framework",
     "silk"
 ] + INTEGRATIONS
 
 # The browser application is served independently from Django.
 POLICYKIT_FRONTEND_URL = os.environ.get("POLICYKIT_FRONTEND_URL", "http://localhost:5173")
-POLICYKIT_AGENT_URL = os.environ.get("POLICYKIT_AGENT_URL", "http://127.0.0.1:8001")
-POLICYKIT_AGENT_TOKEN = os.environ.get("POLICYKIT_AGENT_TOKEN", "")
+POLICYKIT_AGENT_LIVE_ENABLED = os.environ.get("POLICYKIT_AGENT_LIVE_ENABLED", "0") == "1"
+POLICYKIT_SANDBOX_SOURCE = os.environ.get("POLICYKIT_SANDBOX_SOURCE", "")
 POLICYKIT_LOCAL_DEMO = False
 
 SITE_ID = 1
@@ -196,10 +194,6 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
             ],
-            "builtins": [
-                "pattern_library.loader_tags",
-                'policykit.sentry'
-            ],
         },
     },
 ]
@@ -258,8 +252,14 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/3.0/howto/static-files/
 
-STATIC_URL = '/static/'
-STATIC_ROOT = os.path.join(BASE_DIR, 'static/')
+# React owns product assets. Only framework utilities (such as Django admin)
+# use collectstatic; its generated output stays outside the backend source tree.
+STATIC_URL = '/backend-static/'
+STATIC_ROOT = os.environ.get(
+    'POLICYKIT_STATIC_ROOT',
+    os.path.join(os.path.dirname(BASE_DIR), '.local', 'django-static'),
+)
+POLICYKIT_SERVE_STATIC = False
 
 PROJECT_NAME = "PolicyKit"
 
@@ -340,28 +340,6 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": CELERY_BEAT_FREQUENCY,
     },
 }
-
-PATTERN_LIBRARY = {
-    # Groups of templates for the pattern library navigation. The keys
-    # are the group titles and the values are lists of template name prefixes that will
-    # be searched to populate the groups.
-    "SECTIONS": (
-        ("components", ["patterns/components"]),
-        ("pages", ["patterns/pages"]),
-    ),
-
-    # Configure which files to detect as templates.
-    "TEMPLATE_SUFFIX": ".html",
-
-    # Set which template components should be rendered inside of,
-    # so they may use page-level component dependencies like CSS.
-    "PATTERN_BASE_TEMPLATE_NAME": "patterns/base.html",
-
-    # Any template in BASE_TEMPLATE_NAMES or any template that extends a template in
-    # BASE_TEMPLATE_NAMES is a "page" and will be rendered as-is without being wrapped.
-    "BASE_TEMPLATE_NAMES": ["patterns/base_page.html"],
-}
-
 
 if DEBUG_TOOLBAR:
     INSTALLED_APPS += ['debug_toolbar']

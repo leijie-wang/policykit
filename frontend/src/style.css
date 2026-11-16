@@ -2,6 +2,14 @@
 @import "./react-aria-components-tailwind-starter/theme/index.css";
 @import "./components/ui/ui.css";
 
+@font-face {
+  font-family: "Nunito";
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url("./assets/fonts/nunito-latin.woff2") format("woff2");
+}
+
 @layer base {
   *,
   *::before,
@@ -14,8 +22,8 @@
     font-family: var(--pk-font-body);
     color: var(--pk-text);
     background: var(--pk-canvas);
-    font-size: 14px;
-    line-height: 1.6;
+    font-size: 16px;
+    line-height: 1.5;
   }
   button,
   input,
@@ -54,13 +62,13 @@
   }
   th {
     text-align: left;
-    font-weight: 600;
+    font-weight: 500;
     background: var(--pk-surface-subtle);
   }
   th,
   td {
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--pk-border);
+    padding: 16px;
+    border-bottom: 1px solid var(--pk-rule);
   }
   tbody tr:last-child td {
     border-bottom: 0;
@@ -69,39 +77,39 @@
 
 /* Typography aliases retained for Kevin's reusable components. */
 @utility h1 {
-  font-size: 30px;
-  font-weight: 650;
-  line-height: 1.25;
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 1.2;
 }
 @utility h2 {
   font-size: 24px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.3;
 }
 @utility h3 {
-  font-size: 18px;
-  font-weight: 650;
-  line-height: 1.4;
+  font-size: 25px;
+  font-weight: 500;
+  line-height: 1.2;
 }
 @utility h4 {
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.4;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.2;
 }
 @utility h5 {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.5;
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.2;
 }
 @utility large {
-  font-size: 16px;
-  line-height: 1.7;
+  font-size: 19px;
+  line-height: 1.32;
 }
 @utility small {
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: 14px;
+  line-height: 1.5;
 }
 @utility p {
-  font-size: 14px;
-  line-height: 1.7;
+  font-size: 16px;
+  line-height: 1.5;
 }

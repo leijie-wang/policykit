@@ -21,7 +21,7 @@ class SlackBackend(BaseBackend):
         try:
             community = SlackCommunity.objects.get(team_id=team_id)
         except SlackCommunity.DoesNotExist:
-            logger.error(f"No SlackCommunity found for {team_id}")
+            request.authentication_error = "slack_plugin_not_installed"
             return None
 
         # Get info about this user by hitting the Slack 'users.info' endpoint through Metagov

@@ -1,7 +1,7 @@
-import { Page, PageHeading, Panel } from "./components/ui/layout";
-import { RoleManager } from "./pages/Community";
+import { DataTable, Page, PageHeading } from "./components/ui/layout";
+import { RoleDialogButton } from "./pages/Roles";
 import { useMemo } from "react";
-
+import { useSession } from "./session";
 // dont import SVG files directly because of issue with loading static assets in dev mode
 // BC can't load from insecure URL, proxying dev server is annoying, and can't inline them
 import { useData } from "./query";
@@ -50,12 +50,14 @@ export function MembersTable() {
     );
   }
   return (
-    <table className="table-auto">
-      <tbody>
+    <DataTable className="members-table">
+      <thead>
         <tr>
           <th className="text-left">Name</th>
           <th className="text-left">Roles</th>
         </tr>
+      </thead>
+      <tbody>
         {/* Sort by number of roles */}
         {data.members
           .toSorted(
@@ -72,24 +74,26 @@ export function MembersTable() {
             </tr>
           ))}
       </tbody>
-    </table>
+    </DataTable>
   );
 }
 
 export function Members() {
+  const session = useSession();
   return (
     <Page>
       <PageHeading
         title="Members"
-        eyebrow="YOUR COMMUNITY"
-        description="People, roles, and permissions in your community."
+        actions={
+          session.data?.user?.is_admin && (
+            <div className="button-row">
+              <RoleDialogButton />
+              <RoleDialogButton assignment />
+            </div>
+          )
+        }
       />
-      <Panel>
-        <div className="table-scroll">
-          <MembersTable />
-        </div>
-      </Panel>
-      <RoleManager />
+      <MembersTable />
     </Page>
   );
 }

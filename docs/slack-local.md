@@ -1,0 +1,114 @@
+# Try Slack login locally
+
+The `slack` launcher profile serves the React build and Django backend through
+one ngrok HTTPS origin. It enables real Slack OAuth, disables demo login, and
+uses `policykit_slack_local`, a separate database in the local PostgreSQL cluster.
+The original `policykit_local` demo database is preserved.
+
+## Current test setup
+
+Verified November 15, 2026:
+
+- Browser: <https://griffon-rare-gladly.ngrok-free.app/login>
+- Test Slack app: <https://api.slack.com/apps/A04PUT99HR6>
+- OAuth redirect URL: `https://griffon-rare-gladly.ngrok-free.app/auth/slack/callback`
+- Event Subscriptions Request URL: `https://griffon-rare-gladly.ngrok-free.app/api/hooks/slack`
+- Interactivity & Shortcuts Request URL: the same `/api/hooks/slack` URL.
+
+These app/domain values come from the existing local `.env` and workspace
+maintenance notes. Slack's saved app settings still need to be checked in its
+dashboard. The legacy Metagov OAuth handler uses the app's default registered
+redirect URL, so make the ngrok callback the first (or only) redirect URL on this
+dedicated test app. See [Slack's OAuth documentation](https://docs.slack.dev/authentication/installing-with-oauth/).
+
+On a fresh local database, choose **Connect** on the login page, then **Connect with Slack**,
+authorize the app as a workspace administrator, and complete the starter-kit
+selection. Then choose **Sign in with Slack**. A workspace installation saved
+in another PolicyKit database does not automatically exist in this local one.
+If ngrok shows its browser landing page, choose **Visit Site**.
+
+Sign-in alone does not install the bot or create a local community. If the
+workspace is not connected, the login page now explains this and highlights
+**Connect Slack**. Cancellation, administrator requirements, and common OAuth
+configuration errors also display a recovery message instead of a silent return
+to the first page. Failed installations do not create partial PolicyKit communities.
+
+## Start and stop
+
+Prerequisites are the same as [the default local stack](frontend-backend.md), plus
+a working ngrok client. Keep `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`,
+`SLACK_SIGNING_SECRET`, `SLACK_APP_ID`, `NGROK_AUTHTOKEN`, and `DOMAIN` in the
+ignored repository-root `.env`. Environment variables take precedence.
+
+```sh
+python3 scripts/dev.py up --profile slack
+python3 scripts/dev.py status
+python3 scripts/dev.py down
+```
+
+The selected profile is remembered in `.local/profile.json`; subsequent `up`
+and `restart` commands reuse it. To switch a running stack, use
+`python3 scripts/dev.py restart --profile slack`. Use `--profile demo` to select
+the original playground. If that database contains migrations from a newer
+branch, restore the matching code before starting it; do not remove migrations
+or reset its data to switch profiles.
+
+The launcher builds the frontend, starts the local services, and tunnels port
+**5173**. The frontend proxies API/OAuth/webhook requests to Django on 8000.
+Tunneling port 8000 alone would omit the standalone frontend. All service ports
+remain bound to loopback. Slack mode uses Redis database 1 and HTTPS-only browser
+cookies. Demo login and forced development login are disabled.
+
+The launcher prefers `.local/bin/ngrok` when present, otherwise the executable
+on `PATH`. The system version was rejected as too old during validation, so a
+project-local copy was updated to 3.39.13. The system installation was unchanged.
+OAuth traffic inspection is disabled in ngrok, and the legacy dependency's
+token-response/request logging is suppressed. Credentials remain backend-only.
+
+Logs are in `.local/`, including `ngrok.log`. `down` stops the recorded tunnel,
+services, and isolated PostgreSQL cluster. Live model generation remains opt-in.
+
+## Validation performed
+
+- Fresh database migrations and frontend build passed.
+- Eighteen web API/OAuth tests passed in a separate temporary test database.
+- Public React login and connection pages render in a browser.
+- OAuth initiation redirects to Slack with the configured app and a session nonce.
+- The webhook route returns the expected URL-verification challenge.
+- Anonymous community access is denied; demo login is disabled even with valid CSRF.
+
+The user subsequently confirmed that **Connect Slack** works. Automated checks
+still use mocked OAuth responses and community data; they do not complete an
+installation or send Slack messages.
+This remains a development deployment, subject to the existing runtime limitations
+described in [the architecture notes](frontend-backend.md).
+
+## Interface review
+
+Home is the single policy list. **Add** opens a bot-script form (name, description,
+policy type, and code); **Add** under Constitutional Policies preselects that type.
+Saving creates an inactive `GeneratedPolicy` draft without running `setup` or making
+platform calls. Drafts can be reopened and edited; installing/activating a draft is
+not part of this editor yet. The optional **Policy tools → Policy workbench** is the
+new React interface around Brian's backend pipeline, not Kevin's chatbot interface.
+
+Community document rows reopen the shared edit dialog. Members has separate
+**Manage roles** and **Assign a role** dialogs. Settings lists installed integrations
+as cards; **Add Integration** opens the catalog and connection form. Sign-in and
+Connect share the original split layout and a common Slack button.
+
+The current local setup enables `POLICYKIT_PREVIEW_ACTIVITY=1` in ignored
+`.local/config.json`. This Slack-local setting adds four completed proposals and
+four log entries labeled **Sample** to authenticated API responses. They are
+read-only display fixtures: no proposals, actions, or audit logs are inserted into
+the database. Set the value to `0` before the next backend start to hide them.
+Production settings do not enable this feature.
+
+Nine browser checks use mocked community/API data to exercise the layouts,
+editor, document dialogs, role dialogs, and integration selection. They do not
+install integrations or send Slack messages.
+
+The coding agent now runs as the Django `coding_agent` app and a Celery worker
+restricted to its own queue. Port 8001 and the former internal FastAPI service are
+retired. Existing completed run history is retained by the app-move migrations;
+any unfinished run from the old in-memory service must be submitted again.

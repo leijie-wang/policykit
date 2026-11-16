@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shlex
 import shutil
 import signal
 import socket
@@ -20,6 +21,25 @@ LOCAL.mkdir(exist_ok=True)
 PYTHON = LOCAL / "venv/bin/python"
 STATE = LOCAL / "processes.json"
 CONFIG = LOCAL / "config.json"
+PROFILE = LOCAL / "profile.json"
+
+
+def profile():
+    return json.loads(PROFILE.read_text())["profile"] if PROFILE.exists() else "demo"
+
+
+def slack_configuration():
+    """Read only the existing local Slack/tunnel configuration, never log it."""
+    values = {}
+    path = ROOT / ".env"
+    if path.exists():
+        for line in path.read_text().splitlines():
+            key, separator, value = line.partition("=")
+            key = key.strip()
+            if separator and (key.startswith("SLACK_") or key in ("DOMAIN", "NGROK_AUTHTOKEN")):
+                parts = shlex.split(value, comments=True)
+                values[key] = parts[0] if parts else ""
+    return values
 
 
 def pg_binary(name):
@@ -33,17 +53,30 @@ def pg_binary(name):
 
 def environment():
     if not CONFIG.exists():
-        CONFIG.write_text(json.dumps({"POLICYKIT_LOCAL_SECRET": secrets.token_urlsafe(48),
-                                      "POLICYKIT_AGENT_TOKEN": secrets.token_urlsafe(48)}))
+        CONFIG.write_text(json.dumps({"POLICYKIT_LOCAL_SECRET": secrets.token_urlsafe(48)}))
         CONFIG.chmod(0o600)
-    env = {**os.environ, **json.loads(CONFIG.read_text())}
-    env.update({"DJANGO_SETTINGS_MODULE": "policykit.local_settings",
-                "POLICYKIT_LOCAL_DATABASE_URL": f"postgres://{getpass.getuser()}@127.0.0.1:55440/policykit_local",
-                "POLICYKIT_LOCAL_BROKER_URL": "redis://127.0.0.1:56379/0",
-                "POLICYKIT_AGENT_URL": "http://127.0.0.1:8001",
-                "POLICYKIT_FRONTEND_URL": "http://localhost:5173",
+    live_slack = profile() == "slack"
+    env = {**(slack_configuration() if live_slack else {}), **json.loads(CONFIG.read_text()), **os.environ}
+    database = "policykit_slack_local" if live_slack else "policykit_local"
+    frontend = "http://localhost:5173"
+    if live_slack:
+        frontend = env.get("POLICYKIT_PUBLIC_URL") or "https://" + env.get("DOMAIN", "")
+        from urllib.parse import urlsplit
+        parsed = urlsplit(frontend)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.path not in ("", "/"):
+            raise SystemExit("Set DOMAIN in .env or POLICYKIT_PUBLIC_URL to your HTTPS ngrok origin.")
+        missing = [key for key in ("SLACK_CLIENT_ID", "SLACK_CLIENT_SECRET", "SLACK_SIGNING_SECRET", "SLACK_APP_ID", "NGROK_AUTHTOKEN") if not env.get(key)]
+        if missing:
+            raise SystemExit("Missing local configuration: " + ", ".join(missing))
+        frontend = frontend.rstrip("/")
+        env["POLICYKIT_PUBLIC_URL"] = frontend
+        env["POLICYKIT_PUBLIC_HOST"] = parsed.hostname
+    env.update({"DJANGO_SETTINGS_MODULE": "policykit.slack_local_settings" if live_slack else "policykit.local_settings",
+                "POLICYKIT_LOCAL_DATABASE_URL": f"postgres://{getpass.getuser()}@127.0.0.1:55440/{database}",
+                "POLICYKIT_LOCAL_BROKER_URL": f"redis://127.0.0.1:56379/{1 if live_slack else 0}",
+                "POLICYKIT_FRONTEND_URL": frontend,
                 "LOG_FILE": str(LOCAL / "django.log"),
-                "POLICYKIT_SANDBOX_SOURCE": os.environ.get("POLICYKIT_SANDBOX_SOURCE", str(ROOT.parent / "pk-sandbox"))})
+                "POLICYKIT_SANDBOX_SOURCE": env.get("POLICYKIT_SANDBOX_SOURCE", str(ROOT.parent / "pk-sandbox"))})
     return env
 
 
@@ -59,10 +92,11 @@ def database_start():
     if status.returncode:
         command([pg_binary("pg_ctl"), "-D", data, "-l", LOCAL / "postgres.log", "-o",
                  f"-p 55440 -h 127.0.0.1 -k {LOCAL}", "start"])
+    database = "policykit_slack_local" if profile() == "slack" else "policykit_local"
     exists = subprocess.check_output([pg_binary("psql"), "-h", "127.0.0.1", "-p", "55440", "-d", "postgres", "-Atc",
-                                      "SELECT 1 FROM pg_database WHERE datname='policykit_local'"], text=True).strip()
+                                      f"SELECT 1 FROM pg_database WHERE datname='{database}'"], text=True).strip()
     if not exists:
-        command([pg_binary("createdb"), "-h", "127.0.0.1", "-p", "55440", "--template=template0", "--encoding=UTF8", "policykit_local"])
+        command([pg_binary("createdb"), "-h", "127.0.0.1", "-p", "55440", "--template=template0", "--encoding=UTF8", database])
 
 
 def setup():
@@ -75,7 +109,9 @@ def setup():
     command(["npm", "ci"], cwd=ROOT / "frontend")
     database_start()
     manage("migrate", "--noinput")
-    manage("seed_local_demo")
+    manage("collectstatic", "--noinput", "--verbosity", "0")
+    if profile() == "demo":
+        manage("seed_local_demo")
 
 
 def manage(*args):
@@ -119,30 +155,65 @@ def wait_for_port(port):
     raise SystemExit(f"Service on port {port} did not start. See {LOCAL}/*.log")
 
 
+def wait_for_tunnel(public_url):
+    for _ in range(60):
+        if not running(load_state()["ngrok"]):
+            break
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:4040/api/tunnels", timeout=1) as response:
+                tunnels = json.load(response)["tunnels"]
+            if any(tunnel["public_url"] == public_url for tunnel in tunnels):
+                return
+        except (OSError, ValueError, KeyError):
+            pass
+        time.sleep(.25)
+    raise SystemExit(f"The Slack tunnel did not connect. See {LOCAL}/ngrok.log")
+
+
 def up():
     if not PYTHON.exists():
         raise SystemExit("Run python3 scripts/dev.py setup first.")
     if not Path(environment()["POLICYKIT_SANDBOX_SOURCE"]).joinpath("sandboxengine/policyengine/tasks.py").exists():
-        raise SystemExit("Set POLICYKIT_SANDBOX_SOURCE to Brian's pk-sandbox checkout.")
+        print("Coding-agent testing needs POLICYKIT_SANDBOX_SOURCE pointing to pk-sandbox; the rest of PolicyKit can still run.")
     database_start()
     manage("migrate", "--noinput")
-    manage("seed_local_demo")
+    manage("collectstatic", "--noinput", "--verbosity", "0")
+    if profile() == "demo":
+        manage("seed_local_demo")
+    if profile() == "slack":
+        command(["npm", "run", "build"], cwd=ROOT / "frontend", env=environment())
     redis = shutil.which("redis-server")
     if not redis:
         raise SystemExit("Install redis-server before starting the local worker.")
     launch("redis", [redis, "--bind", "127.0.0.1", "--port", "56379", "--dir", LOCAL, "--appendonly", "yes"], ROOT, "56379")
-    launch("agent", [PYTHON, "-m", "uvicorn", "app:app", "--host", "127.0.0.1", "--port", "8001"], ROOT / "agent", "uvicorn app:app")
     launch("backend", [PYTHON, "manage.py", "runserver", "127.0.0.1:8000", "--noreload"], ROOT / "policykit", "manage.py runserver")
+    launch("coding_agent", [PYTHON, "-m", "celery", "-A", "policykit", "worker", "--pool=solo", "--loglevel=info", "-Q", "coding_agent", "-n", "coding_agent@%h"], ROOT / "policykit", "celery -A policykit worker")
     launch("worker", [PYTHON, "-m", "celery", "-A", "policykit", "worker", "--pool=solo", "--loglevel=info"], ROOT / "policykit", "celery -A policykit worker")
     launch("beat", [PYTHON, "-m", "celery", "-A", "policykit", "beat", "--loglevel=info", "--schedule", LOCAL / "celerybeat", "--pidfile", LOCAL / "beat.pid"], ROOT / "policykit", "celery -A policykit beat")
-    launch("frontend", ["node", "node_modules/vite/bin/vite.js"], ROOT / "frontend", "node_modules/vite/bin/vite.js")
-    for port in (56379, 8000, 8001, 5173):
+    # Serve the build for a tunnel; the public endpoint does not need Vite's
+    # source-file server or development websocket.
+    frontend_args = ["node", "node_modules/vite/bin/vite.js"]
+    if profile() == "slack":
+        frontend_args.append("preview")
+    launch("frontend", frontend_args, ROOT / "frontend", "node_modules/vite/bin/vite.js")
+    for port in (56379, 8000, 5173):
         wait_for_port(port)
     time.sleep(1)
-    stopped = [name for name, entry in load_state().items() if not running(entry)]
+    stopped = [name for name, entry in load_state().items() if name != "ngrok" and not running(entry)]
     if stopped:
         raise SystemExit(f"Services failed to start: {', '.join(stopped)}. See {LOCAL}/*.log")
-    print("PolicyKit is running at http://localhost:5173\nChoose 'Open local playground'.")
+    if profile() == "slack":
+        local_ngrok = LOCAL / "bin/ngrok"
+        ngrok = str(local_ngrok) if local_ngrok.is_file() else shutil.which("ngrok")
+        if not ngrok:
+            raise SystemExit("Install ngrok to expose the Slack callback routes.")
+        public_url = environment()["POLICYKIT_PUBLIC_URL"]
+        launch("ngrok", [ngrok, "http", "http://127.0.0.1:5173", "--url", public_url,
+                         "--inspect=false", "--log=stdout", "--log-format=json"], ROOT, "ngrok http")
+        wait_for_tunnel(public_url)
+        print(f"PolicyKit Slack test mode: {public_url}\nUse Connect a community for first installation, then Sign in with Slack.\nSee .local/ngrok.log for tunnel status.")
+    else:
+        print("PolicyKit is running at http://localhost:5173\nChoose 'Open local playground'.")
 
 
 def stop_services():
@@ -162,7 +233,16 @@ def down():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["setup", "up", "down", "status", "seed", "restart"])
+    parser.add_argument("--profile", choices=["demo", "slack"], help="Remember which isolated local environment to start")
     args = parser.parse_args()
+    if args.profile:
+        if args.action not in ("setup", "up", "restart"):
+            parser.error("--profile is supported with setup, up, or restart")
+        if args.action == "restart":
+            stop_services()
+        elif any(running(entry) for entry in load_state().values()):
+            raise SystemExit("Stop the running services before selecting a profile, or use restart --profile.")
+        PROFILE.write_text(json.dumps({"profile": args.profile}))
     if args.action == "setup": setup()
     elif args.action == "up": up()
     elif args.action == "down": down()

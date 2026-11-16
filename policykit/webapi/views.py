@@ -1,5 +1,4 @@
-import json
-from pathlib import Path
+import ast
 
 from django.conf import settings
 from django.contrib.auth import get_user, login, logout
@@ -13,8 +12,6 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from policyengine.models import BasePolicy, GeneratedPolicy, Policy
-from webapi.agent_client import call_agent
-from webapi.models import AgentRun
 
 
 def community_for(request):
@@ -36,7 +33,8 @@ def session(request):
         data.update({"user": {"id": user.pk, "name": user.readable_name or user.username,
                               "is_admin": user.is_community_admin},
                      "community": {"id": user.community.community_id,
-                                   "name": user.community.community.community_name}})
+                                   "name": user.community.community.community_name,
+                                   "platform": user.community.platform}})
     return Response(data)
 
 
@@ -78,16 +76,55 @@ def policy_data(policy, detail=False):
     return data
 
 
-@api_view(["GET"])
+def draft_fields(data):
+    if set(data) - {"name", "description", "kind", "script_code"}:
+        raise ValidationError("Only name, description, kind, and script code may be changed")
+    name = data.get("name", "")
+    description = data.get("description", "")
+    code = data.get("script_code", "")
+    kind = data.get("kind", BasePolicy.PLATFORM)
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
+        raise ValidationError("Enter a policy name of 1–100 characters")
+    if not isinstance(description, str) or len(description) > 10000:
+        raise ValidationError("Description must be at most 10,000 characters")
+    if kind not in dict(BasePolicy.POLICY_KIND):
+        raise ValidationError("Choose a valid policy kind")
+    if not isinstance(code, str) or not code.strip() or len(code) > 100000:
+        raise ValidationError("Enter script code of 1–100,000 characters")
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as exc:
+        raise ValidationError(f"Python syntax error on line {exc.lineno}: {exc.msg}") from exc
+    if not any(isinstance(node, ast.FunctionDef) and node.name == "setup" for node in tree.body):
+        raise ValidationError("The script needs a setup(ctx) function")
+    return {"name": name.strip(), "description": description, "kind": kind, "script_code": code}
+
+
+@api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
 def policies(request):
+    if request.method == "POST":
+        require_admin(request)
+        # Saving a draft must never execute setup or contact a platform.
+        policy = GeneratedPolicy.objects.create(community=community_for(request),
+                                                is_active=False, initialized=False,
+                                                **draft_fields(request.data))
+        return Response(policy_data(policy, detail=True), status=201)
     return Response([policy_data(p) for p in BasePolicy.objects.filter(community=community_for(request)).order_by("name")])
 
 
-@api_view(["GET"])
+@api_view(["GET", "PUT"])
 @permission_classes([IsAuthenticated])
+@transaction.atomic
 def policy_detail(request, policy_id):
     policy = get_object_or_404(BasePolicy, pk=policy_id, community=community_for(request))
+    if request.method == "PUT":
+        require_admin(request)
+        if not isinstance(policy, GeneratedPolicy) or policy.initialized or policy.is_active:
+            raise ValidationError("Only an uninstalled bot-script draft can be edited here")
+        for key, value in draft_fields(request.data).items():
+            setattr(policy, key, value)
+        policy.save()
     return Response(policy_data(policy, detail=True))
 
 
@@ -100,6 +137,8 @@ def policy_lifecycle(request, policy_id):
     operation = request.data.get("operation")
     if operation not in ("remove", "recover"):
         raise ValidationError("Choose remove or recover")
+    if operation == "recover" and isinstance(policy, GeneratedPolicy) and not policy.initialized:
+        raise ValidationError("This draft must be installed before it can be activated")
     action_cls = getattr(models, f"Policykit{operation.capitalize()}{policy.kind.capitalize()}Policy")
     user = get_user(request)
     action = action_cls(policy=policy, community=user.constitution_community, initiator=user)
@@ -121,66 +160,6 @@ def demo_event(request):
         return Response(replay_event(get_user(request), policy, text))
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-
-
-@api_view(["GET"])
-@permission_classes([IsAuthenticated])
-def agent_examples(request):
-    root = Path(settings.BASE_DIR).parent / "agent/examples"
-    return Response([json.loads(path.read_text()) for path in sorted(root.glob("*.json"))])
-
-
-@api_view(["GET"])
-@permission_classes([IsAuthenticated])
-def agent_health(request):
-    return Response(call_agent("GET", "/health"))
-
-
-def run_data(run):
-    return {"id": str(run.pk), "mode": run.mode, "policy_text": run.policy_text,
-            "status": run.status, "created_at": run.created_at, "result": run.result}
-
-
-@api_view(["GET", "POST"])
-@permission_classes([IsAuthenticated])
-def agent_runs(request):
-    community = community_for(request)
-    if request.method == "GET":
-        return Response([run_data(run) for run in AgentRun.objects.filter(community=community).order_by("-created_at")[:50]])
-    require_admin(request)
-    allowed = {"mode", "policy_text", "script", "scenarios"}
-    if set(request.data) - allowed:
-        raise ValidationError("Only policy text, mode, script, and scenarios may be submitted")
-    mode = request.data.get("mode", "supplied")
-    policy_text = request.data.get("policy_text", "")
-    if mode not in ("supplied", "generate") or not isinstance(policy_text, str) or not 1 <= len(policy_text) <= 10000:
-        raise ValidationError("A valid mode and policy description are required")
-    if mode == "supplied":
-        script = request.data.get("script")
-        scenarios = request.data.get("scenarios")
-        if not isinstance(script, str) or not script.strip() or len(script) > 100000:
-            raise ValidationError("A supplied script is required (maximum 100,000 characters)")
-        if not isinstance(scenarios, list) or not 1 <= len(scenarios) <= 50:
-            raise ValidationError("Supply between 1 and 50 scenarios")
-        if any(not isinstance(s, dict) or not s.get("name") or not s.get("assertions") for s in scenarios):
-            raise ValidationError("Each scenario needs a name and assertions")
-    upstream = call_agent("POST", "/runs", {"mode": mode, "policy_text": policy_text,
-                         "script": request.data.get("script", ""), "scenarios": request.data.get("scenarios", [])})
-    run = AgentRun.objects.create(community=community, creator=get_user(request), mode=mode,
-                                 policy_text=policy_text, upstream_id=upstream["id"], status=upstream["status"])
-    return Response(run_data(run), status=202)
-
-
-@api_view(["GET"])
-@permission_classes([IsAuthenticated])
-def agent_run(request, run_id):
-    run = get_object_or_404(AgentRun, pk=run_id, community=community_for(request))
-    if run.status in ("queued", "running"):
-        result = call_agent("GET", f"/runs/{run.upstream_id}")
-        run.status = result["status"]
-        run.result = result
-        run.save(update_fields=["status", "result", "updated_at"])
-    return Response(run_data(run))
 
 
 def frontend_redirect(request, path=""):

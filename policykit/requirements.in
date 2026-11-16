@@ -12,7 +12,6 @@ django-extensions
 django-filter
 django-grappelli
 django-jet
-django-pattern-library
 django-polymorphic
 django-schema-graph
 django-silk
@@ -31,3 +30,4 @@ pylint
 restrictedpython
 sentry-sdk
 sphinx-immaterial
+-r coding_agent/requirements.txt

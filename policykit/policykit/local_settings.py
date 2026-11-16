@@ -4,7 +4,6 @@ import os
 DDTRACE = False
 os.environ["DDTRACE"] = "False"
 os.environ["SENTRY_SERVER_DSN"] = ""
-os.environ["SENTRY_CLIENT_SCRIPT"] = ""
 os.environ["DJANGO_DEBUG_TOOLBAR"] = "False"
 os.environ["DJANGO_SILK"] = "False"
 os.environ["FORCE_SLACK_LOGIN"] = ""
@@ -36,5 +35,8 @@ LOGGING = {
     "root": {"handlers": ["console"], "level": "INFO"},
     "loggers": {"db": {"handlers": ["db_log"], "level": "INFO"}},
 }
-# The SPA has its own assets; backend templates are only used by Django admin.
+# The SPA owns product assets. Django retains admin and standalone error pages.
 STATICFILES_DIRS = []
+# Local-only serving also works for the Slack profile, where DEBUG is False.
+# Production must serve STATIC_ROOT through its web server instead.
+POLICYKIT_SERVE_STATIC = True

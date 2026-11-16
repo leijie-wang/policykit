@@ -30,13 +30,25 @@ def members(request):
 @silk_profile()
 def dashboard(request):
     user = get_user(request)
-    return Response(CommunityDashboardSerializer(user.community.community).data)
+    community = user.community.community
+    data = CommunityDashboardSerializer(community).data
+    from policyengine.models import GeneratedPolicy
+    from webapi.preview import sample_proposals
+    # Active policies still come from the existing governed dashboard query.
+    for draft in GeneratedPolicy.objects.filter(community=community, is_active=False, initialized=False):
+        data[f"{draft.kind}_policies"].append({"id": draft.pk, "name": draft.name,
+                                              "description": draft.description, "is_draft": True})
+    data["completed_proposals"] = list(data["completed_proposals"]) + sample_proposals()
+    return Response(data)
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def logs(request):
     user = get_user(request)
-    return Response(LogsSerializer(user.community.community).data)
+    from webapi.preview import sample_logs
+    data = LogsSerializer(user.community.community).data
+    data["logs"] = list(data["logs"]) + sample_logs()
+    return Response(data)
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])

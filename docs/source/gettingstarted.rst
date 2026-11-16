@@ -3,6 +3,14 @@
 Installation and Getting Started
 ====================================
 
+.. note::
+
+   This page documents the legacy Django-rendered application. The current
+   branch uses a separate React frontend and Django backend; follow
+   ``docs/frontend-backend.md`` and ``docs/slack-local.md`` in the repository.
+   In particular, the old Apache ``/static`` alias and backend static directory
+   below do not apply to the current layout.
+
 On this page, we will take you through the process of setting up PolicyKit, both for local development and on an Ubuntu server.
 
 Local Development

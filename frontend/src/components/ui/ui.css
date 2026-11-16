@@ -15,9 +15,9 @@
   gap: var(--pk-space-2);
   border: 1px solid transparent;
   border-radius: var(--pk-radius-control);
-  padding: 10px 16px;
-  min-height: 42px;
-  font: 600 13px/1.5 var(--pk-font-body);
+  padding: 6px 30px;
+  min-height: 36px;
+  font: 500 16px/1.4 var(--pk-font-body);
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
@@ -83,8 +83,8 @@
 }
 .ui-button--icon {
   padding: 8px;
-  width: 38px;
-  min-height: 38px;
+  width: 36px;
+  min-height: 36px;
 }
 .ui-button--unstyle {
   padding: 0;
@@ -123,12 +123,13 @@
 .ui-field {
   display: block;
   width: 100%;
-  border: 1px solid var(--pk-border-strong);
-  border-radius: var(--pk-radius-control);
-  padding: 10px 12px;
-  background: var(--pk-surface);
+  border: 1px solid var(--pk-border);
+  border-radius: 6px;
+  padding: 6px 12px;
+  min-height: 36px;
+  background: var(--pk-surface-subtle);
   color: var(--pk-text);
-  font: 13px/1.7 var(--pk-font-body);
+  font: 16px/1.4 var(--pk-font-body);
 }
 .ui-field::placeholder {
   color: var(--pk-text-subtle);
@@ -163,11 +164,11 @@ textarea.ui-field {
 }
 .ui-tab {
   display: flex;
-  flex: 1 0 auto;
+  flex: 0 0 auto;
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 12px 14px;
+  padding: 10px 24px;
   border-bottom: 2px solid transparent;
   color: var(--pk-text-muted);
   outline-offset: -3px;
@@ -188,4 +189,67 @@ textarea.ui-field {
 }
 .ui-tab-panel:focus-visible {
   outline: 2px solid var(--pk-brand-border);
+}
+
+.ui-icon {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  background-color: currentColor;
+  mask-size: contain;
+  mask-position: center;
+  mask-repeat: no-repeat;
+}
+.data-table thead th {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.data-table tbody tr:hover {
+  background: var(--pk-surface-subtle);
+}
+.data-table td {
+  vertical-align: middle;
+}
+[data-ui="modal-overlay"] {
+  background: var(--pk-overlay);
+}
+[data-ui="modal"] {
+  border-radius: 12px;
+}
+[data-ui="dialog-header"] {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.ui-button--slack,
+.ui-button--solid.ui-button--slack:hover:not(:disabled) {
+  --btn-bg: var(--pk-slack);
+}
+.ui-button--solid.ui-button--slack:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+/* Native forms use the same spacing in pages and modal dialogs. */
+.form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.form-stack label {
+  display: block;
+  font-size: 14px;
+  font-weight: 400;
+  margin: 12px 0 4px;
+}
+.form-stack > .button-row {
+  margin-top: 16px;
+}
+.form-stack > .ui-button {
+  align-self: flex-start;
+  margin-top: 16px;
+}
+.role-form > select {
+  margin-bottom: 16px;
 }

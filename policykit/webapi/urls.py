@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import include, path
 from . import views, community
 
 urlpatterns = [
@@ -16,8 +16,5 @@ urlpatterns = [
     path("policies/<int:policy_id>", views.policy_detail),
     path("policies/<int:policy_id>/lifecycle", views.policy_lifecycle),
     path("demo/events", views.demo_event),
-    path("agent/health", views.agent_health),
-    path("agent/examples", views.agent_examples),
-    path("agent/runs", views.agent_runs),
-    path("agent/runs/<uuid:run_id>", views.agent_run),
+    path("agent/", include("coding_agent.urls")),
 ]

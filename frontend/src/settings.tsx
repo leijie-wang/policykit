@@ -1,13 +1,13 @@
-import { Page, PageHeading, Panel } from "./components/ui/layout";
+import { Page, PageHeading } from "./components/ui/layout";
 import { Tabs } from "./components/ui/tabs";
 import { useState } from "react";
-import { IntegrationsPanel } from "./pages/Community";
+import { IntegrationsPanel } from "./pages/Integrations";
 
 type TabKey = "About" | "Integrations";
 
 function AboutTab() {
   return (
-    <Panel>
+    <section className="about-page">
       <h2 className="h3 mb-8">About</h2>
       <div className="lg:grid lg:grid-cols-10 gap-8">
         <div className="lg:col-span-6">
@@ -107,7 +107,7 @@ function AboutTab() {
           </div>
         </div>
       </div>
-    </Panel>
+    </section>
   );
 }
 
@@ -123,12 +123,8 @@ export function Settings() {
     window.history.pushState(null, "", url.toString());
   };
   return (
-    <Page>
-      <PageHeading
-        title="Settings"
-        eyebrow="COMMUNITY SETTINGS"
-        description="Platform connections and information about PolicyKit."
-      />
+    <Page className="settings-page">
+      <PageHeading title="Settings" />
       <Tabs
         label="Settings"
         selectedKey={currentTab}

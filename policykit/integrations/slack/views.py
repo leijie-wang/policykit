@@ -7,6 +7,7 @@ from integrations.slack.utils import get_slack_user_fields
 from policyengine.models import Community
 from policyengine.utils import render_starterkit_view
 from policyengine.metagov_app import metagov
+from policykit.auth_errors import oauth_error_redirect
 
 logger = logging.getLogger(__name__)
 
@@ -15,17 +16,19 @@ def slack_install(request):
     """
     Gets called after the oauth install flow is completed. This is the redirect_uri that was passed to the oauth flow.
     """
-    logger.debug(f"Slack installation completed: {request.GET}")
+    if request.GET.get("error"):
+        return oauth_error_redirect(request.GET["error"])
+
+    logger.debug("Slack installation callback received")
 
     # metagov identifier for the "parent community" to install Slack to
     metagov_community_slug = request.GET.get("community")
+    if not metagov_community_slug:
+        return oauth_error_redirect(None)
     community, is_new_community = Community.objects.get_or_create(metagov_slug=metagov_community_slug)
 
     # if we're adding slack to an existing community, redirect to the settings page
     redirect_route = "/login" if is_new_community else "/main/settings"
-
-    if request.GET.get("error"):
-        return redirect(f"{redirect_route}?error={request.GET.get('error')}")
 
     # TODO(issue): stop passing user id and token
     user_id = request.GET.get("user_id")

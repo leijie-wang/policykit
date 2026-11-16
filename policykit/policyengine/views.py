@@ -18,6 +18,7 @@ from policyengine.integration_data import integration_data
 from policyengine.linter import _lint_check
 from policyengine.metagov_app import metagov, metagov_handler
 from policyengine.utils import INTEGRATION_ADMIN_ROLE_NAME
+from policykit.auth_errors import oauth_error_redirect
 
 
 logger = logging.getLogger(__name__)
@@ -50,14 +51,16 @@ def authenticate_user(request):
     """
     Django authentication endpoint. This gets invoked after the platform oauth flow has successfully completed.
     """
+    if request.GET.get("error"):
+        return oauth_error_redirect(request.GET["error"])
+
     # Django chooses which auth backend to use (SlackBackend, DiscordBackend, etc)
     user = authenticate(request)
     if user:
         login(request, user)
         return redirect("/main")
 
-    # TODO: better error messages
-    return redirect("/login?error=login_failed")
+    return oauth_error_redirect(getattr(request, "authentication_error", None))
 
 def logout(request):
     from django.contrib.auth import logout

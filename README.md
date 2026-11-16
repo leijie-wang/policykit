@@ -8,7 +8,7 @@ PolicyKit currently supports governance-authoring on Slack, Reddit, and Discours
 
 ## Installing and Developing PolicyKit
 
-This branch has a standalone React frontend, a Django API backend, and an internal service for Brian’s coding agent. Start the local playground with:
+This branch has a standalone React frontend, a Django API backend with a `coding_agent` app for script generation and testing. Start the local playground with:
 
 ```sh
 python3 scripts/dev.py setup
@@ -17,7 +17,15 @@ python3 scripts/dev.py up
 
 Open **http://localhost:5173** and choose **Open local playground**. See [frontend/backend architecture and setup](docs/frontend-backend.md) for prerequisites, sample policies, service controls, and optional backend generation configuration. The published installation guide predates this separation.
 
+For real Slack login through ngrok, see [Slack local testing](docs/slack-local.md) and start with `python3 scripts/dev.py up --profile slack`.
+
 The Pika form-based authoring system has been retired. See [Pika retirement](docs/pika-retirement.md) for the removal scope, migration behavior, and retained policy execution APIs.
+
+Product pages, styles, and assets live in `frontend/`. Django keeps only its admin
+utilities and standalone error templates. Legacy Bootstrap, CodeMirror, jQuery,
+template previews, and the backend JavaScript build have been removed. Generated
+admin assets go in ignored `.local/django-static/`; see the
+[asset layout](docs/frontend-backend.md#assets-and-templates).
 
 ## Learn More
 

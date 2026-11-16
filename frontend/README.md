@@ -44,6 +44,12 @@ Keep the frontend consistent by composing the existing components:
   run-history selector, not a replacement for the standard action variants.
 
 `src/assets/policykit-logo.svg` is the existing PolicyKit scroll-and-quill SVG,
-retained from `policykit/policyengine/static/policyengine/icon/logo.svg`. The
+preserved from the retired Django static assets. The
 frontend owns its asset so it does not depend on Django static serving. `Brand`
 is its single UI entry point; the favicon uses the same asset.
+
+`public/static/policyengine/pdf/policykit_uist2020.pdf` preserves the research
+paper's existing public URL. All compiled output goes in `dist/`; the old
+multi-entry `assets/` output and Yarn install state have been removed. npm is the
+only frontend package manager. Django's admin assets use `/backend-static/`
+through the proxy and are collected separately in the repository's `.local/`.

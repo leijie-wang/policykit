@@ -1,4 +1,10 @@
-import { Page, PageHeading, Panel } from "./components/ui/layout";
+import {
+  Badge,
+  DataTable,
+  Page,
+  PageHeading,
+  Panel,
+} from "./components/ui/layout";
 import { Link, useNavigate } from "react-router-dom";
 import { JSX, useCallback, useContext, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -29,6 +35,7 @@ type PolicySummary = {
   id: number;
   name: string;
   description: string;
+  is_draft?: boolean;
 };
 type ActionSummary = {
   id: number;
@@ -40,12 +47,13 @@ type InitiatorSummary = {
   readable_name: string;
 };
 type ProposalSummary = {
+  is_preview?: boolean;
   id: number;
   status: string;
   proposal_time: string;
   is_vote_closed: boolean;
   action: ActionSummary;
-  initiator: InitiatorSummary;
+  initiator: InitiatorSummary | null;
   policy: PolicySummary;
 };
 type CommunityDoc = {
@@ -82,7 +90,7 @@ export function Welcome() {
   return (
     <Panel className="welcome-panel">
       <div className="panel-heading">
-        <h2 className="h4 ">Welcome to {name}</h2>
+        <h2>Welcome to {name}'s governance dashboard</h2>
         <Button
           onClick={hide}
           aria-label="Dismiss welcome"
@@ -94,12 +102,19 @@ export function Welcome() {
         </Button>
       </div>
       <p className="mb-6">
-        Review your community’s policies and decisions, or open the workbench to
-        try a rule against sample scenarios.
+        If you have any questions or need help getting started, don't hesitate
+        to reach out. We're here to help you build and evolve a thriving online
+        community.
       </p>
       <div className="flex justify-end ">
         <Button asChild variant="solid">
-          <Link to="/workbench">Explore the workbench</Link>
+          <a
+            href="https://docs.google.com/forms/d/e/1FAIpQLSdB_BE_iKX8TaPXHkBK_t0I8lSnux_IEtV0w4Fy7zqDqFyVtQ/viewform?usp=sf_link"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Share your feedback
+          </a>
         </Button>
       </div>
     </Panel>
@@ -109,14 +124,16 @@ export function GuidelinesModal({
   id,
   text,
   name,
+  onSaved,
 }: {
+  onSaved?: () => void;
   id: number | null;
   text: string;
   name: string;
 }) {
   const [editedName, setEditedName] = useState<null | string>(null);
   const [editedText, setEditedText] = useState<null | string>(null);
-  const dialogState = useContext(OverlayTriggerStateContext)!;
+  const dialogState = useContext(OverlayTriggerStateContext);
   const mutation = useMutation({
     mutationFn: (data: {
       id: number | null;
@@ -136,7 +153,8 @@ export function GuidelinesModal({
         }
       }),
     onSuccess: () => {
-      dialogState.close();
+      if (onSaved) onSaved();
+      else dialogState?.close();
       queryClient.invalidateQueries({ queryKey: ["data"] });
     },
   });
@@ -149,7 +167,15 @@ export function GuidelinesModal({
       <DialogBody>
         <Form
           className="py-4"
-          id="edit-profile-form"
+          id="community-document-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            mutation.mutate({
+              id,
+              text: editedText ?? text,
+              name: editedName ?? name,
+            });
+          }}
           validationErrors={
             mutation.error ? { text: mutation.error.message } : {}
           }
@@ -173,16 +199,13 @@ export function GuidelinesModal({
       </DialogBody>
       <DialogFooter>
         <Button
-          onClick={(e) => {
-            e.preventDefault();
-            mutation.mutate({ id, text: editedText, name: editedName });
-          }}
           isDisabled={
             (editedText === null && editedName === null) || mutation.isPending
           }
-          form="edit-profile-form"
+          form="community-document-form"
           type="submit"
           variant="solid"
+          size="sm"
         >
           {mutation.isPending
             ? id === null
@@ -250,7 +273,12 @@ export function Guidelines() {
             onOpenChange={setIsAddModalOpen}
           >
             <Dialog>
-              <GuidelinesModal id={null} text="" name="" />
+              <GuidelinesModal
+                id={null}
+                text=""
+                name=""
+                onSaved={() => setIsAddModalOpen(false)}
+              />
             </Dialog>
           </Modal>
         </DialogTrigger>
@@ -265,6 +293,8 @@ export function Guidelines() {
         >
           <Dialog>
             <GuidelinesModal
+              key={selectedDoc.id}
+              onSaved={() => setIsModalOpen(false)}
               id={selectedDoc.id}
               text={selectedDoc.text}
               name={selectedDoc.name}
@@ -303,7 +333,7 @@ export function Policies({
           rows={policies.map((policy) => ({
             title: policy.name,
             description: policy.description,
-            details: <></>,
+            details: policy.is_draft ? <Badge>Draft</Badge> : <></>,
             url: `/policies/${policy.id}`,
           }))}
         />
@@ -315,6 +345,16 @@ export function Policies({
     <Panel>
       <div className="panel-heading">
         <h2>{header}</h2>
+        {
+          <Button asChild variant="solid">
+            <Link
+              to={`/policies/new?kind=${type ? "constitution" : "platform"}`}
+              aria-label={type ? "Add constitutional policy" : "Add policy"}
+            >
+              Add
+            </Link>
+          </Button>
+        }
       </div>
 
       {policiesElement}
@@ -331,22 +371,32 @@ type DashboardTableRow = {
 export function DashboardTable({ rows }: { rows: DashboardTableRow[] }) {
   const navigate = useNavigate();
   return (
-    <table className="table-auto">
+    <DataTable className="dashboard-table">
       <tbody>
         {rows.map((row, i) => (
           <tr
             key={i}
-            onClick={
-              row?.onClick
-                ? row.onClick
-                : row?.url
-                  ? () => navigate(row.url!)
-                  : undefined
-            }
+            onClick={(event) => {
+              if ((event.target as HTMLElement).closest("button, a")) return;
+              if (row.onClick) row.onClick();
+              else if (row.url) navigate(row.url);
+            }}
             className={`border-t border-background-focus ${row?.onClick || row?.url ? "cursor-pointer hover:bg-background-light transition-colors" : ""}`}
           >
             <td className="w-1/3">
-              <h4 className="h5 font-normal">{row.title}</h4>
+              <h4 className="h5 font-normal">
+                {row.url ? (
+                  <Button asChild variant="unstyle">
+                    <Link to={row.url}>{row.title}</Link>
+                  </Button>
+                ) : row.onClick ? (
+                  <Button variant="unstyle" onPress={row.onClick}>
+                    {row.title}
+                  </Button>
+                ) : (
+                  row.title
+                )}
+              </h4>
             </td>
             <td className="w-auto">
               <span className="text-grey-dark line-clamp-2">
@@ -357,7 +407,7 @@ export function DashboardTable({ rows }: { rows: DashboardTableRow[] }) {
           </tr>
         ))}
       </tbody>
-    </table>
+    </DataTable>
   );
 }
 export function Roles({
@@ -370,19 +420,19 @@ export function Roles({
     rolesList = <p className="text-grey-dark">Loading...</p>;
   } else {
     rolesList = (
-      <DashboardTable
-        rows={roles.map((role) => ({
-          title: role.name,
-          description: role.description,
-          details: (
-            <span className="text-grey-dark">
-              {role.number_of_members === 1
-                ? "1 member"
-                : `${role.number_of_members} members`}
-            </span>
-          ),
-        }))}
-      />
+      <DataTable className="roles-table">
+        <tbody>
+          {roles.map((role) => (
+            <tr key={role.id}>
+              <td>{role.name}</td>
+              <td className="text-grey-dark">
+                {role.number_of_members}{" "}
+                {role.number_of_members === 1 ? "member" : "members"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </DataTable>
     );
   }
   return (
@@ -397,7 +447,7 @@ export function Roles({
 export function MetaGovernance() {
   const data = useDashboardData();
   return (
-    <Panel className="page-stack">
+    <Panel className="page-stack metagovernance-panel">
       <h2>Meta-Governance</h2>
       <Policies type="Constitutional" policies={data?.constitution_policies} />
       <Roles roles={data?.roles} />
@@ -434,18 +484,21 @@ export function ProposalsList({
             action {proposal.status} from{" "}
             <span className="text-grey-dark">{proposal.policy.name}</span>{" "}
             policy
-            {proposal.initiator.readable_name ? (
+            {proposal.initiator?.readable_name ? (
               <>
                 {" "}
                 by{" "}
                 <span className="text-grey-dark">
-                  {proposal.initiator.readable_name}
+                  {proposal.initiator?.readable_name}
                 </span>
               </>
             ) : null}
           </p>
-          <p className="text-grey-dark small">
-            {new Date(proposal.proposal_time).toLocaleString()}
+          <p className="proposal-time">
+            <time dateTime={proposal.proposal_time}>
+              {new Date(proposal.proposal_time).toLocaleString()}
+            </time>
+            {proposal.is_preview && <Badge>Sample</Badge>}
           </p>
         </li>
       ))}
@@ -455,29 +508,25 @@ export function ProposalsList({
 export function Proposals() {
   const data = useDashboardData();
   return (
-    <div className="page-stack">
-      <Panel>
-        <h2>Pending proposals</h2>
+    <aside className="proposals-column" aria-label="Community proposals">
+      <section>
+        <h2>Pending Proposals</h2>
         <ProposalsList proposals={data?.pending_proposals} />
-      </Panel>
-      <Panel>
-        <h2>Completed proposals</h2>
+      </section>
+      <section>
+        <h2>Completed Proposals</h2>
         <ProposalsList proposals={data?.completed_proposals} />
-      </Panel>
-    </div>
+      </section>
+    </aside>
   );
 }
 export function Dashboard() {
   const data = useDashboardData();
   return (
-    <Page>
-      <PageHeading
-        title="Overview"
-        eyebrow="YOUR COMMUNITY"
-        description="Policies, decisions, and the people shaping your community."
-      />
+    <Page className="dashboard-page">
+      <PageHeading title="Home" />
       <div className="dashboard-grid">
-        <div className="page-stack">
+        <div className="page-stack dashboard-main">
           <Welcome />
           <Guidelines />
           <Policies

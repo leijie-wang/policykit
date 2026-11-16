@@ -51,12 +51,29 @@ def pg_binary(name):
     raise SystemExit("PostgreSQL tools are required. Install PostgreSQL 16 or 17 and add its bin directory to PATH.")
 
 
+def authoring_configuration():
+    """Optional local provider configuration; never expose these values to Vite."""
+    path = LOCAL / "authoring.env"
+    allowed = {"AWS_BEARER_TOKEN_BEDROCK", "AWS_PROFILE", "AWS_REGION", "AWS_ACCESS_KEY_ID",
+               "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "POLICYKIT_AGENT_LIVE_ENABLED",
+               "POLICYKIT_AGENT_MODEL", "POLICYKIT_AUTHORING_MODEL"}
+    values = {}
+    if path.exists():
+        for line in path.read_text().splitlines():
+            key, separator, value = line.partition("=")
+            if separator and key.strip() in allowed:
+                parts = shlex.split(value, comments=True)
+                if parts:
+                    values[key.strip()] = parts[0]
+    return values
+
+
 def environment():
     if not CONFIG.exists():
         CONFIG.write_text(json.dumps({"POLICYKIT_LOCAL_SECRET": secrets.token_urlsafe(48)}))
         CONFIG.chmod(0o600)
     live_slack = profile() == "slack"
-    env = {**(slack_configuration() if live_slack else {}), **json.loads(CONFIG.read_text()), **os.environ}
+    env = {**(slack_configuration() if live_slack else {}), **json.loads(CONFIG.read_text()), **authoring_configuration(), **os.environ}
     database = "policykit_slack_local" if live_slack else "policykit_local"
     frontend = "http://localhost:5173"
     if live_slack:
@@ -133,12 +150,21 @@ def running(entry):
         return False
 
 
+def service_environment(name):
+    env = environment()
+    if name not in ("backend", "coding_agent"):
+        for key in tuple(env):
+            if key.startswith("AWS_") or key in ("POLICYKIT_AGENT_MODEL", "POLICYKIT_AUTHORING_MODEL"):
+                env.pop(key)
+    return env
+
+
 def launch(name, args, cwd, marker):
     state = load_state()
     if name in state and running(state[name]):
         return
     with open(LOCAL / f"{name}.log", "a") as log:
-        process = subprocess.Popen([str(arg) for arg in args], cwd=cwd, env=environment(),
+        process = subprocess.Popen([str(arg) for arg in args], cwd=cwd, env=service_environment(name),
                                    stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     started = subprocess.check_output(["ps", "-p", str(process.pid), "-o", "lstart="], text=True).strip()
     state[name] = {"pid": process.pid, "marker": marker, "started": started}
@@ -181,7 +207,7 @@ def up():
     if profile() == "demo":
         manage("seed_local_demo")
     if profile() == "slack":
-        command(["npm", "run", "build"], cwd=ROOT / "frontend", env=environment())
+        command(["npm", "run", "build"], cwd=ROOT / "frontend", env=service_environment("frontend"))
     redis = shutil.which("redis-server")
     if not redis:
         raise SystemExit("Install redis-server before starting the local worker.")
@@ -224,6 +250,30 @@ def stop_services():
     STATE.write_text("{}")
 
 
+def restart_authoring():
+    """Reload provider configuration without touching governance workers or the tunnel."""
+    check = subprocess.run([str(PYTHON), "manage.py", "shell", "-c",
+                            "from coding_agent.models import AgentRun; import sys; sys.exit(3 if AgentRun.objects.filter(status__in=['queued','running']).exists() else 0)"],
+                           cwd=ROOT / "policykit", env=environment(), stdout=subprocess.DEVNULL)
+    if check.returncode:
+        raise SystemExit("Wait for queued/running coding-agent jobs to finish before restarting authoring services.")
+    state = load_state()
+    for name in ("backend", "coding_agent"):
+        entry = state.get(name)
+        if entry and running(entry):
+            os.killpg(entry["pid"], signal.SIGTERM)
+            for _ in range(50):
+                if not running(entry):
+                    break
+                time.sleep(.1)
+            else:
+                raise SystemExit(f"{name} did not stop. No other services were changed.")
+    launch("backend", [PYTHON, "manage.py", "runserver", "127.0.0.1:8000", "--noreload"], ROOT / "policykit", "manage.py runserver")
+    launch("coding_agent", [PYTHON, "-m", "celery", "-A", "policykit", "worker", "--pool=solo", "--loglevel=info", "-Q", "coding_agent", "-n", "coding_agent@%h"], ROOT / "policykit", "celery -A policykit worker")
+    wait_for_port(8000)
+    print("Authoring services restarted. Governance workers and the tunnel were left running.")
+
+
 def down():
     stop_services()
     if (LOCAL / "postgres/postmaster.pid").exists():
@@ -232,7 +282,7 @@ def down():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["setup", "up", "down", "status", "seed", "restart"])
+    parser.add_argument("action", choices=["setup", "up", "down", "status", "seed", "restart", "restart-authoring"])
     parser.add_argument("--profile", choices=["demo", "slack"], help="Remember which isolated local environment to start")
     args = parser.parse_args()
     if args.profile:
@@ -246,6 +296,7 @@ if __name__ == "__main__":
     if args.action == "setup": setup()
     elif args.action == "up": up()
     elif args.action == "down": down()
+    elif args.action == "restart-authoring": restart_authoring()
     elif args.action == "restart":
         stop_services()
         up()

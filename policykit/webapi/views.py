@@ -12,6 +12,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from policyengine.models import BasePolicy, GeneratedPolicy, Policy
+from webapi.models import PolicyAuthoringState
+from coding_agent.authoring.schema import validate_state
 
 
 def community_for(request):
@@ -66,6 +68,7 @@ def policy_data(policy, detail=False):
             "runtime": "policykit-script-v1" if isinstance(policy, GeneratedPolicy) else "staged",
             "modified_at": policy.modified_at}
     if detail:
+        data["authoring"] = PolicyAuthoringState.objects.filter(policy=policy).values_list("data", flat=True).first()
         if isinstance(policy, GeneratedPolicy):
             data.update({"script_code": policy.script_code, "initialized": policy.initialized,
                          "handlers": policy.handler_registry,
@@ -77,12 +80,14 @@ def policy_data(policy, detail=False):
 
 
 def draft_fields(data):
-    if set(data) - {"name", "description", "kind", "script_code"}:
-        raise ValidationError("Only name, description, kind, and script code may be changed")
+    if set(data) - {"name", "description", "kind", "script_code", "authoring"}:
+        raise ValidationError("Only name, description, kind, script code, and authoring draft may be changed")
     name = data.get("name", "")
     description = data.get("description", "")
     code = data.get("script_code", "")
     kind = data.get("kind", BasePolicy.PLATFORM)
+    if "authoring" in data:
+        validate_state(data["authoring"])
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
         raise ValidationError("Enter a policy name of 1–100 characters")
     if not isinstance(description, str) or len(description) > 10000:
@@ -102,6 +107,7 @@ def draft_fields(data):
 
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
+@transaction.atomic
 def policies(request):
     if request.method == "POST":
         require_admin(request)
@@ -109,6 +115,8 @@ def policies(request):
         policy = GeneratedPolicy.objects.create(community=community_for(request),
                                                 is_active=False, initialized=False,
                                                 **draft_fields(request.data))
+        if "authoring" in request.data:
+            PolicyAuthoringState.objects.create(policy=policy, data=request.data["authoring"])
         return Response(policy_data(policy, detail=True), status=201)
     return Response([policy_data(p) for p in BasePolicy.objects.filter(community=community_for(request)).order_by("name")])
 
@@ -125,6 +133,8 @@ def policy_detail(request, policy_id):
         for key, value in draft_fields(request.data).items():
             setattr(policy, key, value)
         policy.save()
+        if "authoring" in request.data:
+            PolicyAuthoringState.objects.update_or_create(policy=policy, defaults={"data": request.data["authoring"]})
     return Response(policy_data(policy, detail=True))
 
 

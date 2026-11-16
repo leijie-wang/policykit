@@ -1,3 +1,4 @@
+import type { AuthoringState } from "./policy-authoring/model";
 import { csrfHeaders } from "./csrf";
 
 export async function api<T>(
@@ -43,6 +44,7 @@ export type PolicyRecord = {
   initialized?: boolean;
   script_code?: string;
   code_blocks?: Record<string, string>;
+  authoring?: AuthoringState | null;
   handlers?: Record<string, string[]>;
   store?: Record<string, unknown>;
 };

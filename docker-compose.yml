@@ -35,9 +35,21 @@ x-sandbox-source: &sandbox-source
     bind:
       create_host_path: false
 
+# Credentials belong only to the conversational backend and coding worker.
+x-provider-env: &provider-env
+  POLICYKIT_AGENT_MODEL: ${POLICYKIT_AGENT_MODEL:-}
+  POLICYKIT_AUTHORING_MODEL: ${POLICYKIT_AUTHORING_MODEL:-}
+  AWS_REGION: ${AWS_REGION:-us-east-1}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+  AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+  AWS_BEARER_TOKEN_BEDROCK: ${AWS_BEARER_TOKEN_BEDROCK:-}
+
 services:
   backend:
     <<: *backend
+    environment:
+      <<: [*backend-env, *provider-env]
     volumes: *sandbox-source
     expose: ["8000"]
     healthcheck:
@@ -64,13 +76,7 @@ services:
     <<: *backend
     command: celery -A policykit worker --pool=solo --loglevel=info -Q coding_agent -n coding_agent@%h
     environment:
-      <<: *backend-env
-      POLICYKIT_AGENT_MODEL:
-      AWS_REGION: ${AWS_REGION:-us-east-1}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
-      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
-      AWS_BEARER_TOKEN_BEDROCK: ${AWS_BEARER_TOKEN_BEDROCK:-}
+      <<: [*backend-env, *provider-env]
     volumes: *sandbox-source
     depends_on:
       backend:

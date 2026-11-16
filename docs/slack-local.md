@@ -85,12 +85,14 @@ described in [the architecture notes](frontend-backend.md).
 
 ## Interface review
 
-Home is the single policy list. **Add** opens a bot-script form (name, description,
-policy type, and code); **Add** under Constitutional Policies preselects that type.
-Saving creates an inactive `GeneratedPolicy` draft without running `setup` or making
-platform calls. Drafts can be reopened and edited; installing/activating a draft is
-not part of this editor yet. The optional **Policy tools → Policy workbench** is the
-new React interface around Brian's backend pipeline, not Kevin's chatbot interface.
+Home is the single policy list. **Add** and policy details use Kevin's conversational
+authoring page with its original styles, embedded in the React shell. Name, description, type, and script code
+remain editable for inactive drafts; Constitutional **Add** preselects that type.
+Conversation, editable blocks, the overview flow, and step reviews are saved with
+the policy. Start with the example while live conversation is disabled. Saving
+never runs `setup` or installs a policy. Existing policies expose their code and
+governed lifecycle controls under **Code & tests**. Brian's supplied-script runner
+remains under **Policy tools → Scenario tests**. See the [authoring notes](frontend-backend.md#policy-authoring).
 
 Community document rows reopen the shared edit dialog. Members has separate
 **Manage roles** and **Assign a role** dialogs. Settings lists installed integrations
@@ -112,3 +114,10 @@ The coding agent now runs as the Django `coding_agent` app and a Celery worker
 restricted to its own queue. Port 8001 and the former internal FastAPI service are
 retired. Existing completed run history is retained by the app-move migrations;
 any unfinished run from the old in-memory service must be submitted again.
+
+
+For manual live authoring tests, put the Bedrock API key in ignored
+`.local/authoring.env` as `AWS_BEARER_TOKEN_BEDROCK`, then run
+`python3 scripts/dev.py restart-authoring`. Opening policies or loading examples
+makes no model calls. Chat, field resolution, and Generate Policy Bot are triggered
+by user interaction; generation submits one coding-agent run at a time.

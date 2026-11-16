@@ -1,0 +1,22 @@
+/* React owns the route and policy dialogs; the original page owns its own CSS. */
+.original-authoring-page {
+  height: 100dvh;
+  min-height: 580px;
+  position: relative;
+}
+.original-authoring-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.original-authoring-loading {
+  padding: 24px;
+  position: absolute;
+}
+@media (max-width: 700px) {
+  .original-authoring-page {
+    height: calc(100dvh - 90px);
+    min-height: 650px;
+  }
+}

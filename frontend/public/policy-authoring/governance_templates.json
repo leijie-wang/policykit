@@ -1,0 +1,151 @@
+{
+  "_note": "Single source for the six value dials and the template bundles built on them. Read by static/flow.js (template comparison) and app.py (dial validation). Sensitivities/oversights are DRAFT wording — replace with the CommunityRule text from the primitives study.",
+  "dials": {
+    "decision_holder": {
+      "title": "Who decides",
+      "positions": [
+        { "id": "one", "label": "One person", "examples": "Benevolent dictator" },
+        { "id": "few", "label": "A selected few", "examples": "Random jury, council" },
+        { "id": "everyone", "label": "Everyone", "examples": "Majority vote, lazy consensus" }
+      ],
+      "tradeoff": "Speed and coherence versus legitimacy and voice."
+    },
+    "default_outcome": {
+      "title": "If nobody acts",
+      "positions": [
+        { "id": "blocked", "label": "Blocked", "examples": "Majority vote, DAO governor" },
+        { "id": "proceeds", "label": "Proceeds unless stopped", "examples": "Lazy consensus, optimistic governance" },
+        { "id": "no_gate", "label": "No gate", "examples": "Do-ocracy" }
+      ],
+      "tradeoff": "Oversight and safety versus initiative and low overhead. Lazy consensus also favors people with more time."
+    },
+    "weight": {
+      "title": "Whose voice counts more",
+      "positions": [
+        { "id": "equal", "label": "Equal", "examples": "Majority vote, jury" },
+        { "id": "earned", "label": "Lent or earned", "examples": "Liquid democracy, reputation" },
+        { "id": "stake", "label": "Proportional to stake", "examples": "DAO governor" }
+      ],
+      "tradeoff": "Equality versus expertise and commitment. Delegation can reward popularity instead."
+    },
+    "duration": {
+      "title": "How long",
+      "positions": [
+        { "id": "hours", "label": "Hours", "examples": "Random jury (6 h)" },
+        { "id": "days", "label": "Days", "examples": "Majority vote (48 h), lazy consensus (72 h)" },
+        { "id": "week", "label": "A week or more", "examples": "Veto window, timelock, rule of change" }
+      ],
+      "tradeoff": "Speed versus including members who check in less often and leaving time to react."
+    },
+    "visibility": {
+      "title": "Who sees input",
+      "positions": [
+        { "id": "public", "label": "Public", "examples": "Emoji votes, discussion" },
+        { "id": "after_close", "label": "After close", "examples": "Results revealed at the end" },
+        { "id": "secret", "label": "Secret", "examples": "Private ballots" }
+      ],
+      "tradeoff": "Accountability versus freedom from social pressure. CommunityRule flags groupthink in juries without a secret ballot."
+    },
+    "harm_response": {
+      "title": "Response to harm",
+      "positions": [
+        { "id": "remove", "label": "Remove at once", "examples": "Single-step removal" },
+        { "id": "graduated", "label": "Graduated steps", "examples": "Strikes, mutes, review" },
+        { "id": "restorative", "label": "Restorative", "examples": "Conversation, repair" }
+      ],
+      "tradeoff": "Protection versus fairness and second chances."
+    }
+  },
+  "templates": [
+    {
+      "id": "benevolent_dictator",
+      "name": "Benevolent dictator",
+      "category": "decision",
+      "summary": "One trusted person decides and tells everyone.",
+      "positions": { "decision_holder": "one", "default_outcome": "no_gate", "weight": null, "duration": "hours", "visibility": "public", "harm_response": null },
+      "sensitivities": ["Fast, coherent decisions", "Clear accountability: everyone knows who decided"],
+      "oversights": ["Everything depends on one person's judgment and availability", "Members have no formal way to push back", "No plan for when that person leaves"]
+    },
+    {
+      "id": "do_ocracy",
+      "name": "Do-ocracy",
+      "category": "decision",
+      "summary": "Whoever does the work decides how it's done.",
+      "positions": { "decision_holder": "everyone", "default_outcome": "no_gate", "weight": null, "duration": "hours", "visibility": "public", "harm_response": null },
+      "sensitivities": ["Rewards initiative", "Almost no overhead"],
+      "oversights": ["Favors people with time and confidence", "No way to resolve a contested action"]
+    },
+    {
+      "id": "lazy_consensus",
+      "name": "Lazy consensus",
+      "category": "decision",
+      "summary": "A proposal passes unless someone objects in time.",
+      "positions": { "decision_holder": "everyone", "default_outcome": "proceeds", "weight": "equal", "duration": "days", "visibility": "public", "harm_response": null },
+      "sensitivities": ["Keeps decisions moving with little effort", "Any member can still stop a proposal"],
+      "oversights": ["Silence is read as agreement", "Favors people who check in often", "Quieter members may not object in public"]
+    },
+    {
+      "id": "majority_vote",
+      "name": "Majority vote",
+      "category": "decision",
+      "summary": "Everyone votes; the proposal needs more yes than no.",
+      "positions": { "decision_holder": "everyone", "default_outcome": "blocked", "weight": "equal", "duration": "days", "visibility": "public", "harm_response": null },
+      "sensitivities": ["Clear legitimacy", "Every member's vote counts the same"],
+      "oversights": ["A minority can be outvoted every time", "Low turnout can decide for everyone", "Public votes invite social pressure"]
+    },
+    {
+      "id": "liquid_democracy",
+      "name": "Liquid democracy",
+      "category": "decision",
+      "summary": "Members vote or lend their vote to someone they trust.",
+      "positions": { "decision_holder": "everyone", "default_outcome": "blocked", "weight": "earned", "duration": "days", "visibility": "public", "harm_response": null },
+      "sensitivities": ["Members can defer to people they trust", "Broad participation without everyone tracking everything"],
+      "oversights": ["Delegation can reward popularity instead of expertise", "Votes can pool in a few hands"]
+    },
+    {
+      "id": "elected_council",
+      "name": "Elected council",
+      "category": "decision",
+      "summary": "A small elected group decides on the community's behalf.",
+      "positions": { "decision_holder": "few", "default_outcome": "blocked", "weight": "equal", "duration": "days", "visibility": "public", "harm_response": null },
+      "sensitivities": ["Faster than involving everyone", "Builds continuity and know-how"],
+      "oversights": ["The council can drift from what members want", "Needs terms or recall to stay accountable"]
+    },
+    {
+      "id": "random_jury",
+      "name": "Random jury",
+      "category": "decision",
+      "summary": "A few randomly drawn members decide, privately and quickly.",
+      "positions": { "decision_holder": "few", "default_outcome": "blocked", "weight": "equal", "duration": "hours", "visibility": "secret", "harm_response": null },
+      "sensitivities": ["A cross-section of members, not the usual voices", "Hard for insiders to capture"],
+      "oversights": ["Jurors may lack context", "Small samples are noisy", "Groupthink if the ballot isn't secret"]
+    },
+    {
+      "id": "remove_at_once",
+      "name": "Remove at once",
+      "category": "moderation",
+      "summary": "A moderator removes harmful content or people immediately.",
+      "positions": { "decision_holder": "few", "default_outcome": "no_gate", "weight": "equal", "duration": "hours", "visibility": "after_close", "harm_response": "remove" },
+      "sensitivities": ["Stops harm quickly", "Simple for moderators"],
+      "oversights": ["No chance to explain or appeal", "Mistakes are costly", "Can feel arbitrary to members"]
+    },
+    {
+      "id": "graduated_sanctions",
+      "name": "Graduated sanctions",
+      "category": "moderation",
+      "summary": "Warnings, then mutes, then review, tracked as strikes.",
+      "positions": { "decision_holder": "few", "default_outcome": "proceeds", "weight": "equal", "duration": "days", "visibility": "after_close", "harm_response": "graduated" },
+      "sensitivities": ["Proportional to how serious and repeated the harm is", "Gives people a chance to change"],
+      "oversights": ["Harm can continue during early steps", "Strike records can follow people", "Thresholds can be gamed"]
+    },
+    {
+      "id": "restorative",
+      "name": "Restorative process",
+      "category": "moderation",
+      "summary": "A facilitated conversation aimed at repair.",
+      "positions": { "decision_holder": "few", "default_outcome": "blocked", "weight": "equal", "duration": "week", "visibility": "secret", "harm_response": "restorative" },
+      "sensitivities": ["Repairs relationships and keeps people in the community", "Gets at why the harm happened"],
+      "oversights": ["Slow", "Puts emotional weight on the person who was harmed", "Needs a skilled facilitator"]
+    }
+  ]
+}

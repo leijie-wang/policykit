@@ -1,0 +1,22 @@
+/* Only integration controls and narrow-screen support. Kevin's original CSS stays intact. */
+#pk-policy-name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pk-status { max-width: 230px; }
+#pk-status.error { color: var(--warn-text); }
+#code-deploy-btn { display: none; }
+#pk-result-note { margin: 8px 20px; font-size: 12px; color: var(--muted); }
+#pk-save { color: var(--primary); border-color: var(--primary-border); }
+body.pk-readonly #pk-save, body.pk-readonly #pk-example { display: none; }
+body.pk-readonly #input-area, body.pk-readonly #option-chips, body.pk-readonly #summary-footer,
+body.pk-readonly #confirm-btn, body.pk-readonly #summary-confirm-btn { display: none !important; }
+body.pk-readonly .rv-approve { display: none; }
+@media(max-width: 760px) {
+  #header { height: auto; min-height: 52px; padding: 10px 12px; flex-wrap: wrap; gap: 8px; }
+  #header .logo { margin-right: auto; }
+  #pk-policy-name, #header .spacer { display: none; }
+  #pk-status { width: 100%; max-width: none; order: 2; }
+  #main { flex-direction: column; overflow: auto; }
+  #chat-panel { flex: none; min-height: 340px; max-height: 65vh; border-right: none; border-bottom: 1px solid var(--border); }
+  #form-panel { flex: none; min-width: 0; width: 100%; height: 750px; }
+  #test-panel:not(.hidden) { width: 100%; min-height: 260px; }
+  #name-modal, #code-modal { max-width: calc(100vw - 24px); }
+}

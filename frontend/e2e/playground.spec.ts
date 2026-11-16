@@ -94,7 +94,7 @@ test("installed policies record decisions, state and governed lifecycle changes"
 test("Brian's pipeline runs both examples, records failures, and persists history", async ({
   page,
 }) => {
-  await page.goto("/workbench");
+  await page.goto("/tools/scenarios");
   await expect(
     page.getByRole("radio", { name: "Generate and test" }),
   ).toBeDisabled();

@@ -48,6 +48,19 @@ async function communityFixture(page: Page) {
           community: { id: 1, name: "Example community", platform: "slack" },
         },
       });
+    if (path === "/api/app/agent/authoring/context")
+      return route.fulfill({
+        json: {
+          community: {
+            name: "Example community",
+            platform: "slack",
+            roles: ["Base User"],
+            channels: [],
+          },
+          live_authoring: false,
+          live_generation: false,
+        },
+      });
     if (path === "/api/dashboard")
       return route.fulfill({
         json: {
@@ -297,7 +310,7 @@ test("community pages fit a narrow screen and policy tools remain reachable", as
   }
   await page.getByText("Policy tools", { exact: true }).click();
   await expect(
-    page.getByRole("link", { name: "Policy workbench", exact: true }),
+    page.getByRole("link", { name: "Scenario tests", exact: true }),
   ).toBeVisible();
   await page.screenshot({
     animations: "disabled",
@@ -305,14 +318,15 @@ test("community pages fit a narrow screen and policy tools remain reachable", as
   });
 });
 
-test("adding a bot policy uses the simple draft editor and constitutional default", async ({
+test("adding a bot policy uses the authoring interface and constitutional default", async ({
   page,
 }, info) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Add constitutional policy" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Add bot script policy" }),
-  ).toBeVisible();
+  const authoring = page.frameLocator('iframe[title="Policy authoring"]');
+  await authoring
+    .getByRole("button", { name: "Policy details & code" })
+    .click();
   await expect(page.getByLabel("Policy type")).toHaveValue("constitution");
   await page.getByLabel("Name", { exact: true }).fill("Review role changes");
   await page
@@ -322,25 +336,24 @@ test("adding a bot policy uses the simple draft editor and constitutional defaul
     animations: "disabled",
     path: info.outputPath("policy-editor.png"),
   });
-  await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Review role changes" }),
-  ).toBeVisible();
-  await expect(page.getByText("Draft", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page).toHaveURL(/policies\/100$/);
+  await expect(authoring.locator("#pk-policy-name")).toHaveText(
+    "Review role changes",
+  );
+  await authoring
+    .getByRole("button", { name: "Policy details & code" })
+    .click();
   await expect(
     page.getByRole("button", { name: "Propose recovery" }),
   ).toHaveCount(0);
-  await page.getByRole("link", { name: "Edit draft" }).click();
-  await expect(page.getByLabel("Name", { exact: true })).toHaveValue(
-    "Review role changes",
-  );
   await page
     .getByLabel("Name", { exact: true })
     .fill("Review membership changes");
-  await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Review membership changes" }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(authoring.locator("#pk-policy-name")).toHaveText(
+    "Review membership changes",
+  );
   await page.goto("/policies");
   await expect(
     page.getByRole("heading", { name: "Home", exact: true }),

@@ -1,6 +1,12 @@
 from django.db import models
 
 
+class PolicyAuthoringState(models.Model):
+    policy = models.OneToOneField("policyengine.BasePolicy", on_delete=models.CASCADE,
+                                  related_name="authoring_state")
+    data = models.JSONField(default=dict)
+
+
 class DemoEvent(models.Model):
     community = models.ForeignKey("policyengine.Community", on_delete=models.CASCADE)
     policy = models.ForeignKey(

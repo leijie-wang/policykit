@@ -180,7 +180,9 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
   },
 );
 
-export function TextArea(props: RACTextAreaProps) {
+export function TextArea(
+  props: RACTextAreaProps & { ref?: React.Ref<HTMLTextAreaElement> },
+) {
   return (
     <RACTextArea
       {...props}

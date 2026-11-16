@@ -27,8 +27,7 @@ import { Dashboard } from "./dashboard";
 import { Members } from "./members";
 import { Logs } from "./logs";
 import { Settings } from "./settings";
-import { PolicyPage } from "./pages/Policies";
-import { PolicyEditor } from "./pages/PolicyEditor";
+import { AuthoringPage } from "./policy-authoring/AuthoringPage";
 import { Workbench } from "./pages/Workbench";
 import { Actions, Connection, Onboarding } from "./pages/Community";
 import { Icon, type IconName } from "./components/ui/icon";
@@ -45,8 +44,8 @@ const navigation: {
   { to: "/settings", label: "Settings", icon: "settings" },
   { to: "/logs", label: "Logs", icon: "logs" },
   {
-    to: "/workbench",
-    label: "Policy workbench",
+    to: "/tools/scenarios",
+    label: "Scenario tests",
     icon: "workbench",
     tools: true,
   },
@@ -274,10 +273,14 @@ export function App() {
       <Route element={<Shell />}>
         <Route index element={<Dashboard />} />
         <Route path="policies" element={<Navigate to="/" replace />} />
-        <Route path="policies/new" element={<PolicyEditor />} />
-        <Route path="policies/:policyId/edit" element={<PolicyEditor />} />
-        <Route path="policies/:policyId" element={<PolicyPage />} />
-        <Route path="workbench" element={<Workbench />} />
+        <Route path="policies/new" element={<AuthoringPage />} />
+        <Route path="policies/:policyId/edit" element={<AuthoringPage />} />
+        <Route path="policies/:policyId" element={<AuthoringPage />} />
+        <Route
+          path="workbench"
+          element={<Navigate to="/policies/new" replace />}
+        />
+        <Route path="tools/scenarios" element={<Workbench />} />
         <Route path="actions" element={<Actions />} />
         <Route path="members" element={<Members />} />
         <Route path="logs" element={<Logs />} />

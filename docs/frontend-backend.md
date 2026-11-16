@@ -3,7 +3,7 @@
 This branch replaces Django-rendered product pages and separate React mounts with
 one React + TypeScript application. It retains Kevin's dashboard, member table,
 activity log and About page, and adds policy review, local replay, community roles,
-platform setup and a coding-agent workbench. The Pika workflow authoring system is
+platform setup, Kevin's original conversational authoring interface, and scenario tests. The Pika workflow authoring system is
 retired separately; see [Pika retirement](pika-retirement.md).
 
 ```mermaid
@@ -141,7 +141,7 @@ stack on the same ports.
 2. **Home → Report acknowledgements:** replay `report: an example issue`.
    The local platform adapter records the response and increments saved state.
    Nothing is sent to Slack.
-3. **Policy workbench:** run either supplied sample. Report acknowledgements
+3. **Policy tools → Scenario tests:** run either supplied sample. Report acknowledgements
    and moderator announcements each include two assertions-based scenarios.
    Inspect the Run and Report tabs, edit the script, and rerun. Results persist
    in Recent runs, including failures.
@@ -159,38 +159,65 @@ samples exercise Kevin's actual dispatcher with a local adapter; workbench sampl
 exercise Brian's actual orchestrator. A passing sandbox report is not evidence that
 a generated script is compatible with PolicyKit's deployment contract.
 
-## Simple policy editor
+## Policy authoring
 
-Home is the policy list; `/policies` redirects there. **Add** opens a form for
-`GeneratedPolicy` name, description, kind, and script code. Constitutional **Add**
-presets `kind=constitution`. Administrators can create and update uninstalled,
-inactive drafts via `/api/app/policies` and `/api/app/policies/<id>`. The backend
-checks syntax and the presence of `setup`, but does not execute code. These checks
-are not runtime validation. Installation is deliberately separate; recovery cannot
-activate an uninitialized draft. Active policies retain their existing governed
-removal/recovery path.
+Home remains the policy list. **Add**, existing policy links, and draft editing
+now open [Kevin's original policy-llm interface](https://github.com/kevvnbk/policy-llm)
+(source commit `cca07ca`). Constitutional **Add** presets the corresponding type.
+The page combines conversation, suggested answers, comparisons, editable Blocks,
+a Flow overview, step approval, and Code & tests. **Start with an example** works
+without a model. Chat and generation stay disabled until backend configuration
+enables them. The original page keeps its own styles and controls inside the React PolicyKit shell.
+Frontend-owned assets are isolated in a same-origin frame; Django owns the APIs.
 
-The workbench remains an optional tool for Brian's generation/scenario pipeline.
-Its UI was added during this refactor; it is not Kevin's earlier chatbot interface.
-Home and the former Policies tab showed the same policy records, so the duplicate
-navigation was removed.
+Administrators save name, description, kind, script code, and authoring state via
+`/api/app/policies`. Conversation, form, flow, and approvals reopen with the policy.
+Changing a decision invalidates affected approvals. Saving checks syntax and the
+presence of `setup` but never executes or installs code. Installed policies retain
+their governed removal/recovery controls and local-demo event replay under Code &
+tests. Existing policies without authoring data open with their code available.
+
+`/workbench` redirects to new policy authoring. The supplied-script runner remains
+under **Policy tools → Scenario tests** (`/tools/scenarios`). Brian's generated
+scripts are test results, not automatically installed PolicyKit scripts. The
+runtime adapter remains separate work. Source provenance and port boundaries are
+in [the frontend module](../frontend/src/policy-authoring/README.md) and
+[the Django authoring module](../policykit/coding_agent/authoring/README.md).
 
 ## Enable generation later
 
-Generation defaults to disabled. Configure the backend before restarting:
+Generation is opt-in and runs only when requested in the UI. The native stack
+can read provider settings from ignored `.local/authoring.env`:
+
+```dotenv
+POLICYKIT_AGENT_LIVE_ENABLED=1
+POLICYKIT_AUTHORING_MODEL=us.anthropic.claude-opus-4-6-v1
+POLICYKIT_AGENT_MODEL=us.anthropic.claude-opus-4-6-v1
+AWS_REGION=us-east-1
+AWS_BEARER_TOKEN_BEDROCK=your-bedrock-api-key
+```
+
+Then run `python3 scripts/dev.py restart-authoring`. It refreshes Django and the
+coding worker, refuses to interrupt pending coding jobs, and keeps governance
+workers/ngrok running. Empty credentials keep live actions unavailable in the UI.
+The model above matches Kevin's source configuration; actual access depends on
+the configured account. Never put a key in frontend files or commit it.
+
+Alternatively, configure an existing AWS profile in the backend environment:
 
 ```sh
 export POLICYKIT_AGENT_LIVE_ENABLED=1
 export AWS_PROFILE=your-bedrock-profile
 export AWS_REGION=us-east-1
-# Optional: export POLICYKIT_AGENT_MODEL=your-model-id
-python3 scripts/dev.py down
-python3 scripts/dev.py up
+# Set a compatible Bedrock model for conversational authoring:
+export POLICYKIT_AUTHORING_MODEL=your-model-id
+# Optional: export POLICYKIT_AGENT_MODEL=your-coding-model-id
+python3 scripts/dev.py restart-authoring
 ```
 
 The agent also accepts IAM environment credentials or `AWS_BEARER_TOKEN_BEDROCK`.
 Keep them in the backend environment; never add them to frontend configuration.
-This enables Brian's generation/revision path using his sandbox API. Live Bedrock
+This enables conversation in Django and Brian's generation/revision path in the coding worker. Live Bedrock
 calls and real provider OAuth have not been exercised in this local validation.
 
 The service runs trusted development scripts. A timeout and subprocess are not
@@ -282,9 +309,9 @@ of creating empty folders. This remains the temporary adapter described above;
 there is no separate FastAPI agent service or copy of its engine in our image.
 
 Live generation stays disabled unless `POLICYKIT_AGENT_LIVE_ENABLED=1` is set
-before `up`. Only the coding worker receives optional `AWS_ACCESS_KEY_ID`,
+before `up`. The Django backend and coding worker receive optional `AWS_ACCESS_KEY_ID`,
 `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_BEARER_TOKEN_BEDROCK`,
-`AWS_REGION`, and `POLICYKIT_AGENT_MODEL` from backend environment configuration.
+`AWS_REGION`, `POLICYKIT_AUTHORING_MODEL`, and `POLICYKIT_AGENT_MODEL` from backend environment configuration.
 Host AWS profile files are not automatically mounted.
 
 The smoke check verifies SPA deep links, admin assets, CSRF/session login, seed

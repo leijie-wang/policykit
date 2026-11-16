@@ -119,7 +119,7 @@ export function Workbench() {
   return (
     <Page>
       <PageHeading
-        title={<>Policy workbench</>}
+        title={<>Scenario tests</>}
         description={
           <>
             Describe a rule, inspect its script, and try it against community

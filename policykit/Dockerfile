@@ -1,32 +1,32 @@
-# Python 3.10 is the latest version supported by Django 3.2
-FROM python:3.10
+# Build from the repository root: docker build -f policykit/Dockerfile .
+# Shared image for Django, governance workers, and the coding-agent worker.
+FROM python:3.11-slim AS dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git build-essential libffi-dev libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+WORKDIR /build
+COPY requirements-local.txt ./
+COPY policykit/coding_agent/requirements.txt policykit/coding_agent/requirements.txt
+RUN pip install --no-cache-dir -r requirements-local.txt
 
-# RUN apt-get update \
-#   && apt-get install -yq --no-install-recommends libfuse-dev nano fuse vim git graphviz \
-#   && apt-get clean \
-#   && rm -rf /var/lib/apt/lists/*
-# RUN apt-get update && \
-#     apt-get install -y git && \
-#     rm -rf /var/lib/apt/lists/*
-
+FROM python:3.11-slim
+ENV PATH="/opt/venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    DJANGO_SETTINGS_MODULE=policykit.local_settings \
+    POLICYKIT_STATIC_ROOT=/var/lib/policykit/static \
+    LOG_FILE=/var/lib/policykit/django.log
+RUN groupadd --gid 10001 policykit \
+    && useradd --uid 10001 --gid policykit --create-home policykit \
+    && mkdir -p /var/lib/policykit/beat \
+    && chown -R policykit:policykit /var/lib/policykit
+COPY --from=dependencies /opt/venv /opt/venv
 WORKDIR /app/policykit
-
-# COPY ../metagov .
-# RUN pip install -e ./metagov
-
-COPY requirements.txt .
-
-RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements.txt
-RUN adduser \
-        --disabled-password \
-        --no-create-home \
-        django-user
-
-COPY policykit policykit
-
-CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
-
-USER django-user
-
-# https://stackoverflow.com/a/67832444
-ENV PYTHONUNBUFFERED=1
+COPY policykit/ ./
+COPY docker/start-backend.sh /usr/local/bin/start-backend
+RUN chmod +x /usr/local/bin/start-backend
+USER policykit
+EXPOSE 8000
+CMD ["start-backend"]

@@ -1,5 +1,6 @@
 """Opt-in local environment with its own database and no platform credentials."""
 import os
+from urllib.parse import urlsplit
 
 DDTRACE = False
 os.environ["DDTRACE"] = "False"
@@ -20,7 +21,12 @@ CELERY_BROKER_URL = os.environ.get("POLICYKIT_LOCAL_BROKER_URL", "redis://127.0.
 POLICYKIT_FRONTEND_URL = os.environ.get("POLICYKIT_FRONTEND_URL", "http://localhost:5173")
 SERVER_URL = POLICYKIT_FRONTEND_URL
 LOGIN_URL = POLICYKIT_FRONTEND_URL + "/login"
-CSRF_TRUSTED_ORIGINS = ["localhost:5173", "127.0.0.1:5173"]
+frontend_origin = urlsplit(POLICYKIT_FRONTEND_URL)
+frontend_port = frontend_origin.port or (443 if frontend_origin.scheme == "https" else 80)
+# Django 3.2 expects hostnames and ports, without URL schemes.
+CSRF_TRUSTED_ORIGINS = list(dict.fromkeys([
+    frontend_origin.netloc, f"localhost:{frontend_port}", f"127.0.0.1:{frontend_port}",
+]))
 METAGOV_SETTINGS = {name: {key: None for key in config} for name, config in METAGOV_SETTINGS.items()}
 REDDIT_CLIENT_ID = None
 REDDIT_CLIENT_SECRET = None

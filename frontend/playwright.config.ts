@@ -8,6 +8,6 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
   reporter: "list",
-  use: { baseURL: "http://localhost:5173", trace: "retain-on-failure" },
+  use: { baseURL: process.env.POLICYKIT_TEST_URL || "http://localhost:5173", trace: "retain-on-failure" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 });

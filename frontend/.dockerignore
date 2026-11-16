@@ -1,5 +1,12 @@
-node_modules
-dist
-test-results
-playwright-report
-.env*
+**
+!package.json
+!package-lock.json
+!index.html
+!tsconfig*.json
+!vite.config.ts
+!nginx.conf
+!src/
+!src/**
+!public/
+!public/**
+**/.*

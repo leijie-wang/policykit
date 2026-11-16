@@ -227,20 +227,83 @@ integration validation.
 
 ## Container alternative
 
-`docker-compose.yml` now describes the same separate services without ngrok or a
-public listener. It mounts Brian's checkout read-only and uses dedicated local
-PostgreSQL/Redis volumes. `frontend/Dockerfile` uses npm and the standalone SPA;
-`Dockerfile.local` uses the tested local Python dependency set.
+`docker-compose.yml` follows the same app boundaries and uses isolated container
+data. Docker Desktop (or Docker Engine with Compose v2) and the adjacent
+`pk-sandbox` checkout are required. No ngrok, Slack credentials, or model calls
+are needed for this playground.
+
+| Service | Container contents |
+| --- | --- |
+| `frontend` | Nginx serving the built React app, with SPA fallback and a Django proxy |
+| `backend` | Django APIs, admin, and the `coding_agent` app |
+| `worker` | Governance tasks, consuming only the `celery` queue |
+| `beat` | Periodic governance scheduling |
+| `coding_agent` | The same Python image, consuming only the `coding_agent` queue |
+| `postgres`, `redis` | Container-only database and job queue, with persistent volumes |
+
+`policykit/Dockerfile` is the single backend Dockerfile, built from the repository
+root with `requirements-local.txt` and the app's generation dependencies. It copies
+only backend source, runs as an unprivileged user, and excludes the frontend,
+virtual environments, `.env` files, `.local`, and the old Metagov checkout. The
+duplicate `Dockerfile.local` is removed. `frontend/Dockerfile` builds with npm in a
+Node stage; its runtime image contains only Nginx and `dist`, without Node or
+`node_modules`.
+
+The web service waits for healthy PostgreSQL and Redis, applies migrations,
+collects admin assets into `/var/lib/policykit/static`, and seeds the demo data.
+Workers and the frontend wait for the web service. Only the frontend publishes a
+host port; Django, PostgreSQL, and Redis remain on the Compose network. Nginx
+forwards API, admin/static, legacy, and integration routes to Django while serving
+the product UI and preserved paper itself. The proxy resolves the backend through
+Docker DNS at runtime so a replacement container does not leave a stale upstream
+address; see Nginx's [proxy resolver behavior](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass).
+
+To run alongside the native Slack setup, use port 5174 and a distinct project:
 
 ```sh
-# Stop the native stack first; both use ports 5173 and 8000.
-python3 scripts/dev.py down
-docker compose up --build
+# Optional, if Brian's checkout is not beside this repository:
+# export POLICYKIT_SANDBOX_SOURCE=/absolute/path/to/pk-sandbox
+POLICYKIT_HTTP_PORT=5174 docker compose -p policykit-refactored up --build -d --wait
+python3 scripts/docker_smoke.py --url http://localhost:5174
+docker compose -p policykit-refactored logs --tail=50 backend coding_agent
+# Stop this container project; retain its database, queue, and beat state:
+docker compose -p policykit-refactored down
 ```
 
-The Compose configuration is provided for development; container image builds
-have not been validated here. The native launcher above is the verified route.
-For a hosted deployment, serve `frontend/dist` with SPA fallback and reverse-proxy
-`/api`, legacy `/main` and `/logout`, and OAuth callback paths to Django. Select non-demo settings, explicit
-hosts and secrets, and resolve runtime isolation/compatibility before enabling
-untrusted script execution. The old server setup guide predates this split.
+Open **http://localhost:5174** and choose **Open local playground**. The default
+port is 5173 if `POLICYKIT_HTTP_PORT` is omitted. Pass the same port when running
+`up` again; no backend port needs to be changed. Rebuild after source edits.
+Named volumes are scoped to the Compose project and survive `down`; the native
+stack's `.local` database is never mounted.
+
+Only `backend` and `coding_agent` mount Brian's `sandboxengine/` and `docs/`
+directories, read-only. Missing source directories cause Compose to fail instead
+of creating empty folders. This remains the temporary adapter described above;
+there is no separate FastAPI agent service or copy of its engine in our image.
+
+Live generation stays disabled unless `POLICYKIT_AGENT_LIVE_ENABLED=1` is set
+before `up`. Only the coding worker receives optional `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_BEARER_TOKEN_BEDROCK`,
+`AWS_REGION`, and `POLICYKIT_AGENT_MODEL` from backend environment configuration.
+Host AWS profile files are not automatically mounted.
+
+The smoke check verifies SPA deep links, admin assets, CSRF/session login, seed
+data, both real supplied examples through the coding worker, a failed scenario,
+and saved reports. It refuses a non-demo server before submitting work and adds
+three runs to the demo history. For browser checks against the container build:
+
+```sh
+cd frontend
+POLICYKIT_TEST_URL=http://localhost:5174 npx playwright test \
+  e2e/community-layout.spec.ts e2e/slack-login.spec.ts
+```
+
+Validated on Docker Desktop 28.0.1 / Compose 2.33.1 on Apple Silicon: both image
+builds, fresh startup of all seven services, the smoke check, and all nine browser
+checks passed. Replacing the backend container preserved the three run IDs,
+statuses, and report hashes; the frontend API proxy continued working without a
+frontend restart. Live generation and live Slack OAuth were not exercised in Docker.
+
+This remains a local development setup using Django's development server and
+demo authentication. Production hosting requires separate settings and deployment
+configuration; the old Apache guide does not describe these containers.

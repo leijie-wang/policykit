@@ -53,3 +53,9 @@ paper's existing public URL. All compiled output goes in `dist/`; the old
 multi-entry `assets/` output and Yarn install state have been removed. npm is the
 only frontend package manager. Django's admin assets use `/backend-static/`
 through the proxy and are collected separately in the repository's `.local/`.
+
+In Docker, a Node build stage produces `dist/`, then Nginx serves it on container
+port 8080. `nginx.conf` owns SPA fallback and proxies backend routes to
+`backend:8000`; the runtime image has no Node dependencies. The Compose host port
+defaults to 5173 and can be changed with `POLICYKIT_HTTP_PORT`. For browser checks
+on another port, set `POLICYKIT_TEST_URL` (for example, `http://localhost:5174`).

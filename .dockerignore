@@ -1,12 +1,20 @@
-.git
-.local
-.env
-**/.env
-**/.env.*
-**/__pycache__
-**/*.pyc
-**/node_modules
-**/dist
-**/test-results
-**/playwright-report
-*.log
+# Backend build context: explicitly include only its source and requirements.
+**
+!requirements-local.txt
+!policykit/
+!policykit/**
+!docker/
+!docker/start-backend.sh
+
+# Exclude local state and the old editable Metagov checkout inside the backend.
+policykit/src/
+policykit/static/
+policykit/deprecated.py
+**/.*
+**/__pycache__/
+**/*.py[cod]
+**/*.log
+**/*.sqlite3
+**/celerybeat-schedule*
+**/node_modules/
+**/*venv*/

@@ -19,6 +19,12 @@ Open **http://localhost:5173** and choose **Open local playground**. See [fronte
 
 For real Slack login through ngrok, see [Slack local testing](docs/slack-local.md) and start with `python3 scripts/dev.py up --profile slack`.
 
+For the container playground, run
+`POLICYKIT_HTTP_PORT=5174 docker compose -p policykit-refactored up --build -d --wait`
+and open **http://localhost:5174**. This uses separate container data and leaves
+the native Slack setup on port 5173 available. See the
+[container setup](docs/frontend-backend.md#container-alternative).
+
 The Pika form-based authoring system has been retired. See [Pika retirement](docs/pika-retirement.md) for the removal scope, migration behavior, and retained policy execution APIs.
 
 Product pages, styles, and assets live in `frontend/`. Django keeps only its admin

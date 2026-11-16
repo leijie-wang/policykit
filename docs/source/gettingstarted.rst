@@ -98,8 +98,8 @@ and scenarios work without AWS or platform credentials. Use
 
 A separate-service Docker Compose configuration is also available with
 ``docker compose up --build``. It is a local development configuration, has no
-public tunnel, and requires the same adjacent Brian checkout. The native launcher
-is the validated local route; container builds need separate verification.
+public tunnel, and requires the same adjacent Brian checkout. The maintained
+container instructions and smoke checks are in ``docs/frontend-backend.md``.
 
 Running PolicyKit on a Server
 -----------------------------

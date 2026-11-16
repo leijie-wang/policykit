@@ -1,56 +1,88 @@
-# Local playground only. Do not expose this stack to the internet.
+# Local playground only. The native Slack/ngrok profile is configured separately.
 x-backend: &backend
+  image: ${COMPOSE_PROJECT_NAME:-policykit}-backend:local
   build:
     context: .
-    dockerfile: Dockerfile.local
+    dockerfile: policykit/Dockerfile
+  init: true
   environment: &backend-env
     DJANGO_SETTINGS_MODULE: policykit.local_settings
     POLICYKIT_LOCAL_DATABASE_URL: postgres://policykit:local-only@postgres:5432/policykit_local
     POLICYKIT_LOCAL_BROKER_URL: redis://redis:6379/0
-    POLICYKIT_FRONTEND_URL: http://localhost:5173
+    POLICYKIT_FRONTEND_URL: http://localhost:${POLICYKIT_HTTP_PORT:-5173}
     POLICYKIT_SANDBOX_SOURCE: /sandbox
     POLICYKIT_AGENT_LIVE_ENABLED: ${POLICYKIT_AGENT_LIVE_ENABLED:-0}
     POLICYKIT_LOCAL_SECRET: ${POLICYKIT_LOCAL_SECRET:-local-development-only}
-  volumes:
-    - ${POLICYKIT_SANDBOX_SOURCE:-../pk-sandbox}:/sandbox:ro
   depends_on:
     postgres:
       condition: service_healthy
     redis:
-      condition: service_started
+      condition: service_healthy
+
+# The temporary Brian adapter needs only engine code and its API reference.
+# Do not mount that checkout's .env, database, frontend, or local environments.
+x-sandbox-source: &sandbox-source
+  - type: bind
+    source: ${POLICYKIT_SANDBOX_SOURCE:-../pk-sandbox}/sandboxengine
+    target: /sandbox/sandboxengine
+    read_only: true
+    bind:
+      create_host_path: false
+  - type: bind
+    source: ${POLICYKIT_SANDBOX_SOURCE:-../pk-sandbox}/docs
+    target: /sandbox/docs
+    read_only: true
+    bind:
+      create_host_path: false
+
 services:
   backend:
     <<: *backend
-    command: sh -c 'python manage.py migrate --noinput && python manage.py collectstatic --noinput && python manage.py seed_local_demo && python manage.py runserver 0.0.0.0:8000 --noreload'
-    ports: ["127.0.0.1:8000:8000"]
+    volumes: *sandbox-source
+    expose: ["8000"]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/app/session')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/app/session', timeout=3)"]
       interval: 5s
-      timeout: 3s
+      timeout: 4s
       retries: 30
+      start_period: 15s
   worker:
     <<: *backend
-    command: celery -A policykit worker --pool=solo --loglevel=info
+    command: celery -A policykit worker --pool=solo --loglevel=info -Q celery -n governance@%h
     depends_on:
       backend:
         condition: service_healthy
   beat:
     <<: *backend
-    command: celery -A policykit beat --loglevel=info --schedule=/tmp/celerybeat
+    command: celery -A policykit beat --loglevel=info --schedule=/var/lib/policykit/beat/celerybeat
+    volumes:
+      - beat-local:/var/lib/policykit/beat
     depends_on:
       backend:
         condition: service_healthy
   coding_agent:
     <<: *backend
     command: celery -A policykit worker --pool=solo --loglevel=info -Q coding_agent -n coding_agent@%h
+    environment:
+      <<: *backend-env
+      POLICYKIT_AGENT_MODEL:
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      AWS_BEARER_TOKEN_BEDROCK: ${AWS_BEARER_TOKEN_BEDROCK:-}
+    volumes: *sandbox-source
     depends_on:
       backend:
         condition: service_healthy
   frontend:
     build: ./frontend
-    environment:
-      POLICYKIT_BACKEND_URL: http://backend:8000
-    ports: ["127.0.0.1:5173:5173"]
+    ports: ["127.0.0.1:${POLICYKIT_HTTP_PORT:-5173}:8080"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/login"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     depends_on:
       backend:
         condition: service_healthy
@@ -58,6 +90,11 @@ services:
     image: redis:7-alpine
     command: redis-server --appendonly yes
     volumes: ["redis-local:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
   postgres:
     image: postgres:16-alpine
     environment:
@@ -73,3 +110,4 @@ services:
 volumes:
   postgres-local:
   redis-local:
+  beat-local:

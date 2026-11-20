@@ -18,6 +18,7 @@ executor = MigrationExecutor(connection)
 before = [
     ("policyengine", "0028_basepolicy"),
     ("constitution", "0007_retarget_policy_fks_to_basepolicy"),
+    ("django_db_logger", "0002_initial"),
 ]
 executor.migrate(before)
 apps = executor.loader.project_state(before).apps
@@ -74,6 +75,35 @@ old_proposal = apps.get_model("policyengine", "Proposal").objects.create(
 script_proposal = apps.get_model("policyengine", "Proposal").objects.create(
     policy=script, action=action, status="proposed"
 )
+# Real historical records must survive the move out of the active models module.
+Store = apps.get_model("policyengine", "DataStore")
+action_data = Store.objects.create(data_store='{"action_note": "preserve me"}')
+proposal_data = Store.objects.create(data_store='{"case_note": "preserve me too"}')
+action.data_store = action_data
+action.save()
+old_proposal.data = proposal_data
+old_proposal.save()
+voter = apps.get_model("policyengine", "CommunityUser").objects.create(
+    username="historical-voter", community=platform
+)
+ballots = {}
+for model_name, values in (
+    ("BooleanVote", {"boolean_value": True}),
+    ("ChoiceVote", {"value": "retain"}),
+    ("NumberVote", {"number_value": 7}),
+    ("SelectVote", {"candidate": "A", "option": "first"}),
+):
+    row = apps.get_model("policyengine", model_name).objects.create(
+        proposal=old_proposal, user=voter, **values
+    )
+    ballots[model_name] = (row.pk, values)
+old_log = apps.get_model("django_db_logger", "EvaluationLog").objects.create(
+    community=community,
+    proposal=old_proposal,
+    logger_name="migration",
+    level=10,
+    msg="Historical record",
+)
 edit = apps.get_model(
     "constitution", "PolicykitChangeConstitutionPolicy"
 ).objects.create(
@@ -123,13 +153,27 @@ demo = apps.get_model("webapi", "DemoEvent").objects.create(
     result={"status": "passed"},
 )
 executor = MigrationExecutor(connection)
+previous = {
+    "policyengine": "0035_policyevent_owner_policy",
+    "django_db_logger": "0003_auto_20261119_2227",
+    "webapi": "0004_script_policy_relations",
+}
+before_cleanup = [
+    (app, previous.get(app, name)) for app, name in executor.loader.graph.leaf_nodes()
+]
+executor.migrate(before_cleanup)
+apps = executor.loader.project_state(before_cleanup).apps
+apps.get_model("policyengine", "ScheduledCallback").objects.filter(
+    pk=callback.pk
+).update(proposal_id=script_proposal.pk)
+executor = MigrationExecutor(connection)
 executor.migrate(executor.loader.graph.leaf_nodes())
+from policyengine.history.models import Proposal
 from policyengine.models import (
     Policy,
     PolicyMigrationArchive,
-    Proposal,
     ScheduledCallback,
-    PolicyStoreEntry,
+    StateEntry,
 )
 from constitution.models import PolicykitChangeConstitutionPolicy
 from webapi.models import PolicyAuthoringState, DemoEvent
@@ -138,13 +182,36 @@ from coding_agent.models import AgentRun
 new = Policy.objects.get(pk=script.pk)
 assert new.script_code == source and not new.initialized and not new.is_active
 assert new.handler_registry == {}
-assert PolicyMigrationArchive.objects.get(source_model="pre_run_policy", source_pk=new.pk).data["handler_registry"] == {"message_posted": ["message"]}
+assert PolicyMigrationArchive.objects.get(
+    source_model="pre_run_policy", source_pk=new.pk
+).data["handler_registry"] == {"message_posted": ["message"]}
 assert list(new.action_types.values_list("codename", flat=True)) == ["slackpostmessage"]
-assert PolicyStoreEntry.objects.get(pk=store.pk).policy_id == script.pk
-assert PolicyStoreEntry.objects.get(pk=store.pk).value == 7
+assert StateEntry.objects.get(pk=store.pk).policy_id == script.pk
+assert StateEntry.objects.get(pk=store.pk).value == 7
 assert ScheduledCallback.objects.get(pk=callback.pk).policy_id == script.pk
 assert PolicyAuthoringState.objects.get(pk=authoring.pk).policy_id == script.pk
 assert DemoEvent.objects.get(pk=demo.pk).policy_id == script.pk
+assert DemoEvent.objects.get(pk=demo.pk).legacy_proposal_id == script_proposal.pk
+assert (
+    ScheduledCallback.objects.get(pk=callback.pk).legacy_proposal_id
+    == script_proposal.pk
+)
+from django_db_logger.models import EvaluationLog
+from policyengine.models import BaseAction
+from policyengine.history import models as history
+
+assert EvaluationLog.objects.get(pk=old_log.pk).legacy_proposal_id == old_proposal.pk
+assert (
+    BaseAction.objects.non_polymorphic().get(pk=action.pk).legacy_data_store.data_store
+    == action_data.data_store
+)
+assert (
+    Proposal.objects.get(pk=old_proposal.pk).data.data_store == proposal_data.data_store
+)
+for model_name, (pk, values) in ballots.items():
+    row = getattr(history, model_name).objects.get(pk=pk)
+    assert row.proposal_id == old_proposal.pk and row.user_id == voter.pk
+    assert all(getattr(row, field) == value for field, value in values.items())
 assert AgentRun.objects.get(pk=run.pk).result == {"preserved": True}
 retired = Policy.objects.get(pk=legacy.pk)
 assert not retired.is_active and not retired.initialized and retired.script_code == ""

@@ -557,7 +557,7 @@ def install_script_policy(policy, platform=None, force=False):
 
 
 def dispatch_event(
-    policy, event, platform=None, proposal=None, evaluation_context=None
+    policy, event, platform=None, evaluation_context=None
 ):
     from policyengine.engine import record_event, deliver_event
     from policyengine.models import PolicyEvent

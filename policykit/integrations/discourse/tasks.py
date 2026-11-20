@@ -2,7 +2,7 @@ from __future__ import absolute_import, unicode_literals
 
 from celery import shared_task
 from django.conf import settings
-from policyengine.models import Proposal, GovernableAction, BooleanVote
+
 from integrations.discourse.models import DiscourseCommunity, DiscourseUser, DiscourseCreateTopic
 import urllib.request
 import urllib.error
@@ -87,39 +87,3 @@ def discourse_listener_actions():
             action.save()
             if action.community_revert:
                 action._revert()
-
-        # Manage proposals
-        pending_proposals = Proposal.objects.filter(
-            status=Proposal.PROPOSED,
-            action__community=community,
-            vote_post_id__isnull=False
-        )
-        for proposal in pending_proposals:
-            id = proposal.vote_post_id
-
-            req = urllib.request.Request(url + '/posts/' + id + '.json')
-            req.add_header("User-Api-Key", api_key)
-            resp = urllib.request.urlopen(req)
-            res = json.loads(resp.read().decode('utf-8'))
-            poll = res['polls'][0]
-
-            # Manage Boolean voting
-            for option in poll['options']:
-                val = (option['html'] == 'Yes')
-
-                for user in poll['preloaded_voters'][option['id']]:
-                    u = DiscourseUser.objects.filter(
-                        username=user['id'],
-                        community=community
-                    )
-                    if u.exists():
-                        u = u[0]
-
-                        bool_vote = BooleanVote.objects.filter(proposal=proposal, user=u)
-                        if bool_vote.exists():
-                            vote = bool_vote[0]
-                            if vote.boolean_value != val:
-                                vote.boolean_value = val
-                                vote.save()
-                        else:
-                            b = BooleanVote.objects.create(proposal=proposal, user=u, boolean_value=val)

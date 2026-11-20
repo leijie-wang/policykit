@@ -127,28 +127,3 @@ def action(request):
     json_data = json.loads(request.body)
     logger.info('RECEIVED ACTION')
     logger.info(json_data)
-
-def initiate_action_vote(proposal, users=None, text=None, topic_id=None):
-    from policyengine.models import LogAPICall, BaseAction
-    policy = proposal.policy
-    policy_message = "This action is governed by the following policy: " + policy.name
-    if text:
-        policy_message = text
-
-    data = {
-        'raw': policy_message,
-        'topic_id': topic_id
-    }
-    # TODO: append a Discourse poll to `raw` to facilitate voting.
-
-    call = '/posts.json'
-
-    res = policy.community.make_call(call, values=data)
-    data['id'] = res['id']
-    _ = LogAPICall.objects.create(community=policy.community,
-                                  call_type=call,
-                                  extra_info=json.dumps(data))
-
-    if action.kind == BaseAction.PLATFORM:
-        proposal.vote_post_id = res['id']
-        proposal.save()

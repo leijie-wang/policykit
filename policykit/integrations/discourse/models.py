@@ -1,5 +1,5 @@
 from django.db import models
-from policyengine.models import CommunityPlatform, CommunityUser, GovernableAction, Proposal
+from policyengine.models import CommunityPlatform, CommunityUser, GovernableAction
 import urllib
 import urllib.request
 import json
@@ -14,11 +14,8 @@ class DiscourseCommunity(CommunityPlatform):
     team_id = models.CharField('team_id', max_length=150, unique=True)
     api_key = models.CharField('api_key', max_length=100, unique=True)
 
-    def initiate_vote(self, proposal, users=None, text=None, topic_id=None):
-        from integrations.discourse.views import initiate_action_vote
-        initiate_action_vote(proposal, users, text, topic_id)
 
-    def post_message(self, proposal, text, topic_id):
+    def post_message(self, text, topic_id):
         # TODO: update this method to support commenting on an existing topic,
         # sending DM, sending multi-person message, etc. Metagov Discourse supports this.
         data = {'raw': text, 'topic_id': topic_id}
@@ -47,7 +44,7 @@ class DiscourseCommunity(CommunityPlatform):
             return json.loads(resp_body)
         return None
 
-    def _execute_platform_action(self, action, delete_policykit_post=True):
+    def _execute_platform_action(self, action):
         from policyengine.models import LogAPICall
 
         obj = action
@@ -79,12 +76,6 @@ class DiscourseCommunity(CommunityPlatform):
 
             res = LogAPICall.make_api_call(self, data, call)
 
-            if delete_policykit_post:
-                for e in Proposal.objects.filter(action=action):
-                    if e.vote_post_id:
-                        data = {}
-                        call = 'posts/{0}.json'.format(e.vote_post_id)
-                        _ = LogAPICall.make_api_call(self, data, call)
 
             if not res['ok']:
                 error_message = res['error']

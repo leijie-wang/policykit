@@ -14,7 +14,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from policyengine import utils
-from policyengine.models import Community, CommunityRole, GovernableActionForm, Proposal
+from policyengine.models import Community, CommunityRole, GovernableActionForm
 from webapi.views import community_for
 
 

@@ -37,26 +37,6 @@ type PolicySummary = {
   description: string;
   is_draft?: boolean;
 };
-type ActionSummary = {
-  id: number;
-  action_type: string;
-  description: string;
-};
-type InitiatorSummary = {
-  id: number;
-  readable_name: string;
-};
-type ProposalSummary = {
-  is_preview?: boolean;
-  id: number;
-  status: string;
-  evaluation_error?: string;
-  proposal_time: string;
-  is_vote_closed: boolean;
-  action: ActionSummary;
-  initiator: InitiatorSummary | null;
-  policy: PolicySummary;
-};
 type CommunityDoc = {
   id: number;
   name: string;
@@ -73,9 +53,9 @@ type CommunityDashboard = {
   community_docs: CommunityDoc[];
   runs?: {
     id: string;
-    policy_id: number;
+    policy_id: number | null;
     policy_name: string;
-    label?: string;
+    is_preview?: boolean;
     status: string;
     created_at: string;
     revision: number;
@@ -88,8 +68,6 @@ type CommunityDashboard = {
   }[];
   platform_policies: PolicySummary[];
   constitution_policies: PolicySummary[];
-  pending_proposals: ProposalSummary[];
-  completed_proposals: ProposalSummary[];
   name: string;
 };
 function useDashboardData(): CommunityDashboard | undefined {
@@ -469,83 +447,31 @@ export function MetaGovernance() {
     </Panel>
   );
 }
-export function ProposalsList({
-  proposals,
-}: {
-  proposals: ProposalSummary[] | undefined;
-}) {
-  if (!proposals) {
-    return (
-      <div className="flex flex-col items-center justify-center gap-4 h-32">
-        <p className="text-grey-dark">Loading...</p>
-      </div>
-    );
-  }
-  if (proposals.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center gap-4 h-32">
-        <p className="text-grey-dark">No Proposals</p>
-      </div>
-    );
-  }
-  return (
-    <ol className="proposal-list">
-      {proposals.map((proposal) => (
-        <li key={proposal.id} className="py-2">
-          <p className="text-grey-darkest">
-            <span className="text-grey-dark">
-              {proposal.action.description}
-            </span>{" "}
-            action{" "}
-            {proposal.status === "error"
-              ? "stopped with an error"
-              : proposal.status}{" "}
-            from <span className="text-grey-dark">{proposal.policy.name}</span>{" "}
-            policy
-            {proposal.initiator?.readable_name ? (
-              <>
-                {" "}
-                by{" "}
-                <span className="text-grey-dark">
-                  {proposal.initiator?.readable_name}
-                </span>
-              </>
-            ) : null}
-          </p>
-          {proposal.evaluation_error && (
-            <p className="text-grey-dark">{proposal.evaluation_error}</p>
-          )}
-          <p className="proposal-time">
-            <time dateTime={proposal.proposal_time}>
-              {new Date(proposal.proposal_time).toLocaleString()}
-            </time>
-            {proposal.is_preview && <Badge>Sample</Badge>}
-          </p>
-        </li>
-      ))}
-    </ol>
-  );
-}
-export function Proposals() {
+export function Activity() {
   const data = useDashboardData();
   return (
-    <aside className="proposals-column" aria-label="Community proposals">
+    <aside className="activity-column" aria-label="Community activity">
       <section>
         <h2>Policy runs</h2>
         {!data?.runs?.length && <p className="text-grey-dark">No runs</p>}
-        <ol className="proposal-list">
+        <ol className="activity-list">
           {data?.runs?.map((run) => (
             <li key={run.id} className="py-2">
               <p>
-                <a href={`/policies/${run.policy_id}`}>
-                  {run.label || run.policy_name}
-                </a>{" "}
+                {run.policy_id ? (
+                  <Link to={`/policies/${run.policy_id}`}>
+                    {run.policy_name}
+                  </Link>
+                ) : (
+                  <span>{run.policy_name}</span>
+                )}{" "}
                 · {run.status}
               </p>
-              <p className="proposal-time">
+              <p className="activity-time">
                 <time dateTime={run.created_at}>
                   {new Date(run.created_at).toLocaleString()}
                 </time>
+                {run.is_preview && <Badge>Sample</Badge>}
               </p>
             </li>
           ))}
@@ -554,7 +480,7 @@ export function Proposals() {
       {!!data?.action_requests?.length && (
         <section>
           <h2>Action requests</h2>
-          <ol className="proposal-list">
+          <ol className="activity-list">
             {data.action_requests.map((item) => (
               <li key={item.id}>
                 <p>
@@ -565,14 +491,6 @@ export function Proposals() {
           </ol>
         </section>
       )}
-      <section>
-        <h2>Pending Proposals</h2>
-        <ProposalsList proposals={data?.pending_proposals} />
-      </section>
-      <section>
-        <h2>Completed Proposals</h2>
-        <ProposalsList proposals={data?.completed_proposals} />
-      </section>
     </aside>
   );
 }
@@ -591,7 +509,7 @@ export function Dashboard() {
           />
           <MetaGovernance />
         </div>
-        <Proposals />
+        <Activity />
       </div>
     </Page>
   );

@@ -4,13 +4,8 @@ from django.test import TestCase
 from metagov.plugins.slack.models import Slack
 from policyengine import script_runtime
 from integrations.slack.handlers import slack_event_receiver as metagov_event_receiver
-from policyengine.models import (
-    Policy,
-    Proposal,
-    EventDelivery,
-    WebhookTriggerAction,
-    ExecutedActionTriggerAction,
-)
+from policyengine.models import Policy, EventDelivery, WebhookTriggerAction, ExecutedActionTriggerAction
+from policyengine.history.models import Proposal
 from integrations.slack.models import SlackPostMessage
 from tests.utils import create_slack_community_and_user
 

@@ -2,14 +2,8 @@
 from unittest.mock import patch
 from django.test import TestCase
 from policyengine import engine, script_runtime
-from policyengine.models import (
-    Policy,
-    ActionAuthority,
-    ActionRequest,
-    EventDelivery,
-    Proposal,
-    PolicyRun,
-)
+from policyengine.models import Policy, ActionAuthority, ActionRequest, EventDelivery, PolicyRun
+from policyengine.history.models import Proposal
 from policyengine.runtime_models import default_capabilities
 from policyengine.state import StateStore
 from policyengine.tasks import fire_due_scheduled_callbacks

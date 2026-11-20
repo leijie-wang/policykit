@@ -10,7 +10,8 @@ from django.test import TestCase, RequestFactory, override_settings
 from integrations.slack.voting import SlackVotingProvider, handle_interaction, PREFIX
 from integrations.slack.runtime import SlackPlatformAdapter
 from integrations.slack.models import SlackCommunity
-from policyengine.models import Policy, Vote, Ballot, PolicyRun, EventDelivery
+from policyengine.models import Policy, PolicyRun, EventDelivery
+from policyengine.features.models import Vote, Ballot
 from policyengine.script_runtime import install_script_policy, PolicyRuntimeContext
 from policyengine.engine import receive_event
 from policyengine.features.voting import tally

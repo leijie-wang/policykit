@@ -66,7 +66,6 @@ async function communityFixture(page: Page) {
         json: {
           name: "Example community",
           community_docs: documents,
-          trigger_policies: [],
           platform_policies: policies,
           constitution_policies: [],
           roles: [
@@ -77,21 +76,16 @@ async function communityFixture(page: Page) {
               number_of_members: 15,
             },
           ],
-          pending_proposals: [],
-          completed_proposals: policies.map((policy, index) => ({
-            id: index + 1,
+          runs: policies.map((policy, index) => ({
+            id: `sample-run-${index + 1}`,
             is_preview: true,
-            status: "passed",
-            proposal_time: "2026-11-15T09:43:29Z",
-            is_vote_closed: true,
-            policy,
-            initiator: { id: 1, readable_name: "" },
-            action: {
-              id: index + 1,
-              action_type: "slackjoinconversation",
-              description: "Invite User to Channel",
-            },
+            status: "completed",
+            created_at: "2026-11-15T09:43:29Z",
+            policy_id: null,
+            policy_name: policy.name,
+            revision: 1,
           })),
+          action_requests: [],
         },
       });
     if (path === "/api/members")
@@ -118,7 +112,7 @@ async function communityFixture(page: Page) {
             level: 10,
             action: "Slack Join Conversation",
             policy: `Platform Policy: ${policy.name}`,
-            msg: `Evaluating Proposal ${100 + index}, check returned PASSED`,
+            msg: `Sample run ${100 + index} completed.`,
           })),
         },
       });
@@ -237,6 +231,21 @@ test("the four community pages share the original navigation, font and page stru
     await expect(
       page.getByRole("heading", { name: title, exact: true }),
     ).toBeVisible();
+    if (path === "/") {
+      await expect(
+        page.getByRole("heading", { name: "Policy runs", exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("heading", {
+          name: /Pending Proposals|Completed Proposals/,
+        }),
+      ).toHaveCount(0);
+      await expect(
+        page
+          .getByLabel("Community activity")
+          .getByText("Sample", { exact: true }),
+      ).toHaveCount(6);
+    }
     await page.evaluate(() => document.fonts.ready);
     await expect(page.locator(".workspace-sidebar")).toHaveCSS(
       "background-color",

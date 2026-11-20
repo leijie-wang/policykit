@@ -33,17 +33,17 @@ def dashboard(request):
     community = user.community.community
     data = CommunityDashboardSerializer(community).data
     from policyengine.models import Policy
-    from webapi.preview import sample_proposals
+    from webapi.preview import sample_runs
     # Active policies still come from the existing governed dashboard query.
     for draft in Policy.objects.filter(community=community, is_active=False, initialized=False):
         data[f"{draft.kind}_policies"].append({"id": draft.pk, "name": draft.name,
                                               "description": draft.description, "is_draft": True})
-    data["completed_proposals"] = list(data["completed_proposals"]) + sample_proposals()
     from policyengine.models import PolicyRun, ActionRequest
     data["runs"] = [{"id": str(run.pk), "policy_id": run.policy_id, "policy_name": run.policy.name,
                      "status": run.status, "created_at": run.created_at,
                      "revision": run.revision.number} for run in PolicyRun.objects.filter(policy__community=community)
                     .select_related("policy", "revision").order_by("-created_at")[:50]]
+    data["runs"].extend(sample_runs())
     data["action_requests"] = [{"id": row.pk, "action": str(row.action), "status": row.status,
                                 "policy": row.authority.name if row.authority else None}
                               for row in ActionRequest.objects.filter(action__community__community=community)

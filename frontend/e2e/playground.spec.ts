@@ -44,6 +44,16 @@ test("community pages load through the SPA and log out", async ({ page }) => {
     await expect(
       page.getByRole("heading", { name: title, exact: true }),
     ).toBeVisible();
+    if (path === "/") {
+      await expect(
+        page.getByRole("heading", { name: "Policy runs", exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("heading", {
+          name: /Pending Proposals|Completed Proposals/,
+        }),
+      ).toHaveCount(0);
+    }
   }
   await page.getByRole("tab", { name: "Integrations", exact: true }).click();
   await expect(

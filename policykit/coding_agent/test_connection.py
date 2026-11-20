@@ -14,7 +14,8 @@ from coding_agent.contract import fingerprint, RUNTIME
 from coding_agent.authoring.tests import STATE
 from integrations.slack.models import SlackCommunity, SlackUser
 from integrations.slack.handlers import slack_event_receiver
-from policyengine.models import Policy, Proposal, EventDelivery
+from policyengine.models import Policy, EventDelivery
+from policyengine.history.models import Proposal
 from webapi.demo import TEAM_ID, USERNAME, LocalDemoAdapter
 from webapi.models import PolicyAuthoringState
 

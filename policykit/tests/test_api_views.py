@@ -208,14 +208,14 @@ class DashboardAPITestCase(APITestCase):
         self.assertEquals(body['constitution_policies'][0]['id'], policy.id)
         self.assertEquals(body['constitution_policies'][0]['description'], None)
 
-    def test_get_dashboard_renders_passed_proposal_and_updates_member_count_of_role(self):
+    def test_dashboard_renders_approved_request_and_updates_membership(self):
         self.client.force_login(user=self.user, backend="integrations.slack.auth_backends.SlackBackend")
         policy = installed_decision_policy(
             **TestUtils.ALL_ACTIONS_PASS,
             kind=Policy.CONSTITUTION,
             community=self.community,
         )
-        self._create_proposal()
+        self._create_request()
 
         response = self.client.get('/api/dashboard')
         self.assertEqual(response.status_code, 200)
@@ -226,14 +226,14 @@ class DashboardAPITestCase(APITestCase):
 
         self.assertEqual(body['roles'][0]['number_of_members'], 2)
 
-    def test_get_dashboard_renders_proposed_proposal(self):
+    def test_dashboard_renders_pending_request(self):
         self.client.force_login(user=self.user, backend="integrations.slack.auth_backends.SlackBackend")
         policy = installed_decision_policy(
             **TestUtils.ALL_ACTIONS_PROPOSED,
             kind=Policy.CONSTITUTION,
             community=self.community,
         )
-        self._create_proposal()
+        self._create_request()
 
         response = self.client.get('/api/dashboard')
         self.assertEqual(response.status_code, 200)
@@ -242,14 +242,14 @@ class DashboardAPITestCase(APITestCase):
         self.assertEqual(len(body['action_requests']), 1)
         self.assertEqual(body['action_requests'][0]['status'], 'pending')
 
-    def test_get_dashboard_renders_failed_proposal(self):
+    def test_dashboard_renders_rejected_request(self):
         self.client.force_login(user=self.user, backend="integrations.slack.auth_backends.SlackBackend")
         policy = installed_decision_policy(
             **TestUtils.ALL_ACTIONS_FAIL,
             kind=Policy.CONSTITUTION,
             community=self.community,
         )
-        self._create_proposal()
+        self._create_request()
 
         response = self.client.get('/api/dashboard')
         self.assertEqual(response.status_code, 200)
@@ -289,7 +289,7 @@ class DashboardAPITestCase(APITestCase):
         self.assertEqual(body['community_docs'][0]['name'], 'test doc')
         self.assertEqual(body['community_docs'][0]['text'], test_text)
 
-    def _create_proposal(self):
+    def _create_request(self):
         # create a user and give them a role
         role = self.community.get_roles()[0]
         user_2 = TestUtils.create_user_in_slack_community(self.slack_community, "user_2")
@@ -299,6 +299,3 @@ class DashboardAPITestCase(APITestCase):
             format='multipart'
         )
         self.assertEqual(fixture_resp.status_code, 200)
-
-
-

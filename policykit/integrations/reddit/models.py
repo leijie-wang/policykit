@@ -1,5 +1,5 @@
 from django.db import models
-from policyengine.models import CommunityPlatform, CommunityUser, GovernableAction, Proposal
+from policyengine.models import CommunityPlatform, CommunityUser, GovernableAction
 from policykit.settings import REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET
 import urllib
 from urllib import parse
@@ -93,11 +93,8 @@ class RedditCommunity(CommunityPlatform):
         self.access_token = res['access_token']
         self.save()
 
-    def initiate_vote(self, proposal, users=None):
-        from redditintegration.views import initiate_action_vote
-        initiate_action_vote(proposal, users)
 
-    def _execute_platform_action(self, action, delete_policykit_post=True):
+    def _execute_platform_action(self, action):
         from policyengine.models import LogAPICall
 
         logger.info(action)
@@ -119,6 +116,7 @@ class RedditCommunity(CommunityPlatform):
                                   'community_revert',
                                   'community_origin',
                                   'data',
+                                  'legacy_data_store',
                                   'vote_post_id',
                                   'name'
                                   ]:
@@ -141,14 +139,6 @@ class RedditCommunity(CommunityPlatform):
 
             logger.info(res)
 
-            # delete PolicyKit Post
-            logger.info('delete policykit post')
-            if delete_policykit_post:
-                for e in Proposal.objects.filter(action=action):
-                    if e.vote_post_id:
-                        values = {'id': e.vote_post_id}
-                        call = 'api/remove'
-                        _ = LogAPICall.make_api_call(self, values, call)
 
             # approve post
             logger.info('approve executed post')

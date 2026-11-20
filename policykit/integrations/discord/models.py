@@ -26,25 +26,11 @@ class DiscordCommunity(CommunityPlatform):
 
     team_id = models.CharField("team_id", max_length=150, unique=True)
 
-    def initiate_vote(self, proposal, users=None, post_type="channel", text=None, channel=None, options=None):
-        # construct args
-        args = DiscordUtils.construct_vote_params(proposal, users, post_type, text, channel, options)
-        logger.debug(args)
-        # get plugin instance
-        plugin = metagov.get_community(self.community.metagov_slug).get_plugin("discord", self.team_id)
-        # start process
-        process = plugin.start_process("vote", **args)
-        # save reference to process on the proposal, so we can link up the signals later
-        proposal.governance_process = process
-        proposal.vote_post_id = process.outcome["message_id"]
-        logger.debug(f"Saving proposal with vote_post_id '{proposal.vote_post_id}'")
-        proposal.save()
 
-    def post_message(self, proposal, text, channel=None, message_id=None):
+    def post_message(self, text, channel=None, message_id=None):
         """
         Post a message in a Discord channel.
         """
-        channel = channel or DiscordUtils.infer_channel(proposal)
         if not channel:
             raise Exception("Failed to determine which channel to post in")
         optional_args = {}

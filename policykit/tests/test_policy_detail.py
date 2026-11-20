@@ -1,7 +1,8 @@
 from tests.utils import installed_decision_policy
 from django.test import TestCase
 
-from policyengine.models import Policy, Proposal, ActionRequest
+from policyengine.models import Policy, ActionRequest
+from policyengine.history.models import Proposal
 from tests.utils import ALL_ACTIONS_PASS, create_slack_community_and_user
 
 

@@ -2,16 +2,8 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 from django.test import TestCase
-from policyengine.models import (
-    Policy,
-    PolicyRun,
-    PolicyEvent,
-    EventDelivery,
-    StateEntry,
-    Vote,
-    ActionAuthority,
-    ActionRequest,
-)
+from policyengine.models import Policy, PolicyRun, PolicyEvent, EventDelivery, StateEntry, ActionAuthority, ActionRequest
+from policyengine.features.models import Vote
 from policyengine.script_runtime import (
     install_script_policy,
     PolicyRuntimeContext,

@@ -46,14 +46,8 @@ def simulate(script, scenarios, configuration=None):
     from django.db import transaction
     from django.db.models import Q
     from policyengine import engine, script_runtime
-    from policyengine.models import (
-        Policy,
-        PolicyRun,
-        EventDelivery,
-        Vote,
-        ScheduledCallback,
-        CommunityRole,
-    )
+    from policyengine.models import Policy, PolicyRun, EventDelivery, ScheduledCallback, CommunityRole
+    from policyengine.features.models import Vote
     from policyengine.state import StateStore
     from policyengine.capabilities import requested_capabilities
     from policyengine.tasks import fire_due_scheduled_callbacks

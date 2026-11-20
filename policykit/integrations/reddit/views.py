@@ -3,7 +3,7 @@ from django.http import HttpResponse
 from policykit.settings import SERVER_URL, REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET
 from integrations.reddit.models import RedditCommunity, RedditUser, REDDIT_USER_AGENT
 from policyengine.models import *
-from policyengine.utils import render_starterkit_view, default_boolean_vote_message
+from policyengine.utils import render_starterkit_view
 from django.contrib.auth import login, authenticate
 from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from urllib import parse
@@ -123,26 +123,3 @@ def action(request):
     json_data = json.loads(request.body)
     logger.info('RECEIVED ACTION')
     logger.info(json_data)
-
-def initiate_action_vote(proposal, users, text=None):
-    from policyengine.models import LogAPICall
-    policy = proposal.policy
-    action = proposal.action
-    policy_message = text or default_boolean_vote_message(proposal.policy)
-
-    values = {
-              'ad': False,
-              'api_type': 'json',
-              'kind': 'self',
-              'sr': action.community.community_name,
-              'text': policy_message,
-              'title': 'Vote on action'
-              }
-
-    res = LogAPICall.make_api_call(policy.community, values, 'api/submit')
-
-    logger.info(res)
-
-
-    proposal.vote_post_id = res['json']['data']['name']
-    proposal.save()

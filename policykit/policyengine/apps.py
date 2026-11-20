@@ -9,9 +9,7 @@ class policyEngineConfig(AppConfig):
         from actstream import registry
         registry.register(self.get_model('GovernableAction'))
         registry.register(self.get_model('Policy'))
+        registry.register(self.get_model('PolicyRun'))
         registry.register(self.get_model('CommunityUser'))
         registry.register(self.get_model('CommunityRole'))
-        registry.register(self.get_model('BooleanVote'))
-        registry.register(self.get_model('NumberVote'))
-        registry.register(self.get_model('Proposal'))
         registry.register(self.get_model('CommunityDoc'))

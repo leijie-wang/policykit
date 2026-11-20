@@ -14,19 +14,21 @@ class DatabaseLogHandler(logging.Handler):
 
         msg = self.format(record)
 
-        community = record.community
-        proposal = record.proposal
+        run = getattr(record, "run", None)
+        event = getattr(record, "event", None)
+        policy = getattr(record, "policy", None) or (run.policy if run else None)
 
         kwargs = {
             "logger_name": record.name,
             "level": record.levelno,
             "msg": msg,
             "trace": trace,
-            "community": community,
-            "proposal": proposal,
+            "community": getattr(record, "community", None),
+            "run": run,
+            "event": event,
             # Include stringified versions of action and policy so they remain if when the eval is deleted
-            "policy_str": str(proposal.policy),
-            "action_str": str(proposal.action)
+            "policy_str": str(policy) if policy else "",
+            "action_str": event.event_type if event else "",
         }
 
         EvaluationLog.objects.create(**kwargs)

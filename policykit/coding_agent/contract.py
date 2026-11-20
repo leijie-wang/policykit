@@ -56,6 +56,7 @@ def fingerprint():
         "policyengine/operations.py",
         "policyengine/capabilities.py",
         "policyengine/features/voting.py",
+        "policyengine/features/models.py",
         "integrations/slack/voting.py",
         "integrations/slack/handlers.py",
         "policyengine/engine.py",

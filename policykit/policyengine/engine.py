@@ -216,9 +216,3 @@ def get_eligible_policies(action):
         subscriptions__active=True,
         subscriptions__event_type__in=[events.canonical_type(wrapped.type), "*"],
     ).distinct()
-
-
-def evaluate_proposal(proposal):
-    raise PolicyEngineError(
-        "Historical proposals cannot be resumed. Install a script and start a new run."
-    )

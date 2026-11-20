@@ -2,7 +2,7 @@ import logging
 from django.db import models
 from six import python_2_unicode_compatible
 from django.utils.translation import gettext_lazy as _
-from policyengine.models import Community, Proposal
+from policyengine.models import Community
 
 LOG_LEVELS = (
     (logging.NOTSET, _("NotSet")),
@@ -16,15 +16,29 @@ LOG_LEVELS = (
 
 @python_2_unicode_compatible
 class EvaluationLog(models.Model):
-    community = models.ForeignKey(Community, blank=True, null=True, on_delete=models.SET_NULL)
-    proposal = models.ForeignKey(Proposal, blank=True, null=True, on_delete=models.SET_NULL)
-    run = models.ForeignKey("policyengine.PolicyRun", blank=True, null=True, on_delete=models.SET_NULL)
-    event = models.ForeignKey("policyengine.PolicyEvent", blank=True, null=True, on_delete=models.SET_NULL)
+    community = models.ForeignKey(
+        Community, blank=True, null=True, on_delete=models.SET_NULL
+    )
+    legacy_proposal = models.ForeignKey(
+        "policyengine.Proposal",
+        blank=True,
+        null=True,
+        on_delete=models.SET_NULL,
+        db_column="proposal_id",
+    )
+    run = models.ForeignKey(
+        "policyengine.PolicyRun", blank=True, null=True, on_delete=models.SET_NULL
+    )
+    event = models.ForeignKey(
+        "policyengine.PolicyEvent", blank=True, null=True, on_delete=models.SET_NULL
+    )
     policy_str = models.CharField(max_length=150, blank=True)
     action_str = models.CharField(max_length=150, blank=True)
 
     logger_name = models.CharField(max_length=100)
-    level = models.PositiveSmallIntegerField(choices=LOG_LEVELS, default=logging.ERROR, db_index=True)
+    level = models.PositiveSmallIntegerField(
+        choices=LOG_LEVELS, default=logging.ERROR, db_index=True
+    )
     msg = models.TextField(verbose_name="Message")
     trace = models.TextField(blank=True, null=True)
     create_datetime = models.DateTimeField(auto_now_add=True, verbose_name="Created at")
@@ -37,11 +51,15 @@ class EvaluationLog(models.Model):
         verbose_name_plural = verbose_name = "Logging"
 
     def action(self):
-        if self.proposal and self.proposal.action:
-            return self.proposal.action
+        if self.event_id and self.event.action_id:
+            return self.event.action
+        if self.legacy_proposal_id:
+            return self.legacy_proposal.action
         return self.action_str
 
     def policy(self):
-        if self.proposal and self.proposal.policy:
-            return self.proposal.policy
+        if self.run_id:
+            return self.run.policy
+        if self.legacy_proposal_id:
+            return self.legacy_proposal.policy
         return self.policy_str

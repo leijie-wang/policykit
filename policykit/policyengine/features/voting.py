@@ -1,7 +1,8 @@
 """Voting storage and contract, with no knowledge of any platform's UI or API."""
 from django.db import transaction
 from django.utils import timezone
-from policyengine.models import Vote, Ballot, Policy
+from policyengine.models import Policy
+from policyengine.features.models import Vote, Ballot
 from policyengine.state import json_copy
 
 

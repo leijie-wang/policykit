@@ -163,7 +163,6 @@ class PolicyRuntimeContext:
         evaluation_context=None,
         now=None,
         installing=False,
-        proposal=None,
     ):
         from policyengine.integration_registry import adapter_for
 

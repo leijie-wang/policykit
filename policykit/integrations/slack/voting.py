@@ -1,6 +1,6 @@
 """PolicyKit's Slack voting feature. Metagov only transports API calls/events."""
 import uuid
-from policyengine.models import Vote
+from policyengine.features.models import Vote
 from policyengine.features.voting import (
     VotingProvider,
     tally,

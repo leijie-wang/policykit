@@ -5,7 +5,8 @@ from django.core.management import call_command
 from django.test import Client, TestCase, override_settings
 
 from integrations.slack.models import SlackCommunity, SlackUser
-from policyengine.models import CommunityRole, Policy, Proposal, PolicyRun
+from policyengine.models import CommunityRole, Policy, PolicyRun
+from policyengine.history.models import Proposal
 from policyengine.state import StateStore
 from webapi.demo import TEAM_ID, USERNAME
 
@@ -131,12 +132,15 @@ class WebApiTests(TestCase):
     def test_sample_activity_is_opt_in_read_only_and_marked(self):
         from django_db_logger.models import EvaluationLog
         from policyengine.models import GovernableAction
-        counts = lambda: (Proposal.objects.count(), EvaluationLog.objects.count(), GovernableAction.objects.count())
+        counts = lambda: (PolicyRun.objects.count(), EvaluationLog.objects.count(), GovernableAction.objects.count())
         before = counts()
         for enabled in (False, True, False):
             with override_settings(POLICYKIT_PREVIEW_ACTIVITY=enabled):
-                proposals = self.client.get("/api/dashboard").json()["completed_proposals"]
+                dashboard = self.client.get("/api/dashboard").json()
+                self.assertNotIn("pending_proposals", dashboard)
+                self.assertNotIn("completed_proposals", dashboard)
+                runs = dashboard["runs"]
                 logs = self.client.get("/api/logs").json()["logs"]
-                self.assertEqual(sum(bool(item.get("is_preview")) for item in proposals), 4 if enabled else 0)
+                self.assertEqual(sum(bool(item.get("is_preview")) for item in runs), 4 if enabled else 0)
                 self.assertEqual(sum(bool(item.get("is_preview")) for item in logs), 4 if enabled else 0)
                 self.assertEqual(counts(), before)

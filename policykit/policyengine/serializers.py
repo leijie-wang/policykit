@@ -37,43 +37,16 @@ class PolicySummarySerializer(serializers.Serializer):
     description = serializers.CharField()
     # platform = serializers.CharField()
 
-class ActionSummarySerializer(serializers.Serializer):
-    id = serializers.IntegerField()
-    action_type = serializers.CharField()
-    description = serializers.CharField()
 
-    def to_representation(self, instance):
-        # select_related returns a BaseAction; render its actual platform subtype.
-        return super().to_representation(instance.get_real_instance())
 
-class InitiatorSummarySerializer(serializers.Serializer):
-    id = serializers.IntegerField()
-    readable_name = serializers.CharField()
-
-class ProposalSummarySerializer(serializers.Serializer):
-    id = serializers.IntegerField()
-    status = serializers.CharField()
-    evaluation_error = serializers.CharField()
-    proposal_time = serializers.DateTimeField()  # TODO check this is utc
-    is_vote_closed = serializers.BooleanField()
-    action = ActionSummarySerializer()
-    initiator = InitiatorSummarySerializer(source='action.initiator')
-    policy = PolicySummarySerializer()
 
 class CommunityDocSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     name = serializers.CharField()
     text = serializers.CharField()
 
-class CommunityUserSummarySerializer(serializers.Serializer):
-    id = serializers.IntegerField()
-    readable_name = serializers.CharField()
 
 
-class ActionSummarySerializer(serializers.Serializer):
-    id = serializers.IntegerField()
-    initiator = CommunityUserSummarySerializer()
-    str = serializers.CharField(source='__str__')
 
 
 class CommunityDashboardSerializer(serializers.Serializer):
@@ -81,11 +54,7 @@ class CommunityDashboardSerializer(serializers.Serializer):
     community_docs = CommunityDocSerializer(source='get_documents', many=True)
     platform_policies = PolicySummarySerializer(many=True, source='get_platform_policies')
     constitution_policies = PolicySummarySerializer(many=True, source='get_constitution_policies')
-    pending_proposals = ProposalSummarySerializer(many=True)
-    completed_proposals = ProposalSummarySerializer(many=True)
     name = serializers.CharField(source="community_name")
-    # Don't include governable actions for now, instead we use proposals
-    # governable_actions = ActionSummarySerializer(many=True, source="get_governable_actions")
 
 class LogEntrySerializer(serializers.Serializer):
     id = serializers.IntegerField()

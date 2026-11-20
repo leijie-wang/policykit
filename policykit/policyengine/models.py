@@ -1,7 +1,5 @@
 import json
 import logging
-from datetime import datetime, timezone
-from operator import is_
 
 from actstream import action as actstream_action
 from django.contrib.auth.models import Group, User, UserManager
@@ -12,7 +10,6 @@ from django.db.models.deletion import CASCADE
 from django.db.models.signals import post_delete, pre_delete
 from django.dispatch import receiver
 from django.forms import ModelForm
-from metagov.core.models import GovernanceProcess
 from polymorphic.models import PolymorphicManager, PolymorphicModel
 
 import policyengine.utils as Utils
@@ -72,25 +69,8 @@ class Community(models.Model):
         from constitution.models import ConstitutionCommunity
         return self.communityplatform_set.instance_of(ConstitutionCommunity).first()
 
-    @property
-    def completed_proposals(self):
-        return self.proposals.filter(
-            ~Q(status=Proposal.PROPOSED)
-        )[:50]
     
-    @property
-    def pending_proposals(self):
-        return self.proposals.filter((
-            Q(status=Proposal.PROPOSED)
-        ))[:50]
 
-    @property
-    def proposals(self):
-        return Proposal.objects.select_related(
-            "governance_process",
-            "action__initiator",
-            "policy"
-        ).filter(policy__community=self).order_by('-proposal_time')
 
     def get_platform_communities(self):
         constitution_community = self.constitution_community
@@ -149,18 +129,6 @@ class CommunityPlatform(PolymorphicModel):
         team_id = getattr(self, "team_id", None)
         return mg_community.get_plugin(self.platform, community_platform_id=team_id)
 
-    def initiate_vote(self, proposal, users=None):
-        """
-        Initiates a vote on whether to pass the action that is currently being evaluated.
-
-        Parameters
-        -------
-        proposal
-            The ``Proposal`` that is being run.
-        users
-        The users who should be notified.
-        """
-        pass
 
     def get_governable_actions(self):
         """
@@ -197,7 +165,6 @@ class CommunityPlatform(PolymorphicModel):
         Returns a QuerySet of all users with the given permission
         """
         if permission:
-            from django.db.models import Q
             return CommunityUser.objects.filter(
                         Q(is_superuser=True) |
                         Q(user_permissions__codename=permission) |
@@ -397,65 +364,6 @@ class CommunityDoc(models.Model):
         return str(self.name)
 
 
-class DataStore(models.Model):
-    """DataStore used for persisting serializable data on a Proposal."""
-
-    data_store = models.TextField()
-
-    def _get_data_store(self):
-        if self.data_store != '':
-            return json.loads(self.data_store)
-        else:
-            return {}
-
-    def _set_data_store(self, obj):
-        self.data_store = json.dumps(obj)
-        self.save()
-
-    def get(self, key):
-        """
-        Returns the value associated with the given key.
-
-        Parameters
-        -------
-        key
-            The key associated with the value.
-        """
-        obj = self._get_data_store()
-        return obj.get(key, None)
-
-    def set(self, key, value):
-        """
-        Stores the given value, referenced by the given key.
-
-        Parameters
-        -------
-        key
-            The key to associate with the given value.
-        value
-            The value to store.
-        """
-        obj = self._get_data_store()
-        obj[key] = value
-        self._set_data_store(obj)
-        return True # NOTE: Why does this line exist?
-
-    def remove(self, key):
-        """
-        Removes the value associated with the given key. Returns True if a value was found and removed. Returns False otherwise.
-
-        Parameters
-        -------
-        key
-            The key associated with the value to be removed.
-        """
-        obj = self._get_data_store()
-        res = obj.pop(key, None)
-        self._set_data_store(obj)
-        if not res:
-            return False
-        return True
-
 class LogAPICall(models.Model):
     """
     Stores a record of an API call being made, and calls on the CommunityPlatform to make the API call.
@@ -467,7 +375,7 @@ class LogAPICall(models.Model):
     was, we ignore the event.
     """
     community = models.ForeignKey(CommunityPlatform, models.CASCADE)
-    proposal_time = models.DateTimeField(auto_now_add=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_column="proposal_time")
     call_type = models.CharField('call_type', max_length=300)
     # JSON blob of the request payload, which is used for matching the incoming event with recent requests.
     extra_info = models.TextField()
@@ -484,209 +392,6 @@ class LogAPICall(models.Model):
         )
         return community.make_call(call, values=values, action=action, method=method)
 
-class Proposal(models.Model):
-    """Historical evaluation records. New executions use PolicyRun and ActionRequest."""
-
-    PROPOSED = 'proposed'
-    FAILED = 'failed'
-    PASSED = 'passed'
-    CANCELLED = 'cancelled'
-    ERROR = 'error'
-    STATUS = [
-        (PROPOSED, 'proposed'),
-        (FAILED, 'failed'),
-        (PASSED, 'passed'),
-        (CANCELLED, 'cancelled'),
-        (ERROR, 'error'),
-    ]
-
-    proposal_time = models.DateTimeField(auto_now_add=True)
-    """Datetime object representing when the proposal was created."""
-
-    status = models.CharField(choices=STATUS, max_length=10)
-    """Pending, passed, failed, cancelled by migration, or stopped by a script error."""
-
-    dispatched_at = models.DateTimeField(null=True, blank=True)
-    evaluation_error = models.TextField(blank=True, default='')
-
-    policy = models.ForeignKey('Policy', on_delete=models.SET_NULL, editable=False, blank=True, null=True)
-    """The policy that is being evaluated."""
-
-    action = models.ForeignKey('BaseAction', on_delete=models.CASCADE, editable=False)
-    """The action that triggered the proposal."""
-
-    data = models.OneToOneField(DataStore, models.CASCADE, null=True, blank=True)
-    """Datastore for persisting any additional data related to the proposal."""
-
-    vote_post_id = models.CharField(max_length=300, blank=True)
-    """Platform identifier of the voting post, if any."""
-
-    governance_process = models.ForeignKey(GovernanceProcess, on_delete=models.SET_NULL, blank=True, null=True)
-    """The Metagov GovernanceProcess that is being used to make a decision about this Proposal, if any."""
-
-    def __str__(self):
-        return f"Proposal {self.pk}: {self.action} : {self.policy or 'POLICY_DELETED'} ({self.status})"
-
-    @property
-    def vote_url(self):
-        """
-        The URL of the vote associated with this policy evaluation, if any.
-        """
-        if self.governance_process:
-            return self.governance_process.url
-        return None
-
-    @property
-    def is_vote_closed(self):
-        """
-        Returns True if the vote is closed, False if the vote is still open.
-        """
-        if self.governance_process:
-            return self.governance_process.status == "completed"
-        return self.status != Proposal.PROPOSED
-
-    def get_time_elapsed(self):
-        """
-        Returns a datetime object representing the time elapsed since the first proposal.
-        """
-        return datetime.now(timezone.utc) - self.proposal_time
-
-    def get_all_boolean_votes(self, users=None):
-        """
-        For Boolean voting. Returns all boolean votes as a QuerySet. Can specify a subset of users to count votes of. If no subset is specified, then votes from all users will be counted.
-        """
-        if users:
-            return BooleanVote.objects.filter(proposal=self, user__in=users)
-        return BooleanVote.objects.filter(proposal=self)
-
-    def get_all_select_votes(self):
-        """
-        For Select voting. Returns all select votes as a QuerySet.
-        """
-        return SelectVote.objects.filter(proposal=self)
-
-    def get_select_votes_by_users(self):
-        """ Returns all select votes by a given user """
-        select_votes = SelectVote.objects.filter(proposal=self)
-        outcomes = {}
-        for vote in select_votes:
-            username = vote.user.username
-            if username not in outcomes:
-                outcomes[username] = {}
-            outcomes[username][vote.candidate] = vote.option
-        return outcomes
-
-    def get_select_votes_by_candidates(self, users=None):
-        if users is not None:
-            select_votes = SelectVote.objects.filter(proposal=self, user__username__in=users)
-        else:
-            select_votes = SelectVote.objects.filter(proposal=self)
-        outcomes = {}
-        for vote in select_votes:
-            if vote.candidate not in outcomes:
-                outcomes[vote.candidate] = {}
-            if vote.option not in outcomes[vote.candidate]:
-                outcomes[vote.candidate][vote.option] = []
-            outcomes[vote.candidate][vote.option].append(vote.user.username)
-        return outcomes
-
-    def get_select_voters(self):
-        """ get usernames of all users who have voted on this proposal"""
-        return SelectVote.objects.filter(proposal=self).values_list('user', flat=True).distinct()
-
-    def get_active_votes(self):
-        """ help call the appropriate votes function as we do not store which type of vote is cast """
-        logger.debug(f"get_active_votes: {self.governance_process.name}")
-        if self.governance_process.name == "advanced-vote":
-            return self.get_all_select_votes()
-        elif self.governance_process.name == "emoji-vote":
-            poll_type = self.governance_process.state.get("poll_type")
-            logger.debug(f"get_active_votes: {poll_type}")
-            if poll_type == "boolean":
-                return self.get_all_boolean_votes()
-            elif poll_type == "choice":
-                return self.get_choice_votes()
-
-        return None
-
-    def get_choice_votes(self, value=None):
-        if value:
-            return ChoiceVote.objects.filter(proposal=self, value=value)
-        return ChoiceVote.objects.filter(proposal=self)
-
-    def get_yes_votes(self, users=None):
-        """
-        For Boolean voting. Returns the yes votes as a QuerySet. Can specify a subset of users to count votes of. If no subset is specified, then votes from all users will be counted.
-        """
-        if users:
-            return BooleanVote.objects.filter(boolean_value=True, proposal=self, user__in=users)
-        return BooleanVote.objects.filter(boolean_value=True, proposal=self)
-
-    def get_no_votes(self, users=None):
-        """
-        For Boolean voting. Returns the no votes as a QuerySet. Can specify a subset of users to count votes of. If no subset is specified, then votes from all users will be counted.
-        """
-        if users:
-            return BooleanVote.objects.filter(boolean_value=False, proposal=self, user__in=users)
-        return BooleanVote.objects.filter(boolean_value=False, proposal=self)
-
-    def get_all_number_votes(self, users=None):
-        """
-        For Number voting. Returns all number votes as a QuerySet. Can specify a subset of users to count votes of. If no subset is specified, then votes from all users will be counted.
-        """
-        if users:
-            return NumberVote.objects.filter(proposal=self, user__in=users)
-        return NumberVote.objects.filter(proposal=self)
-
-    def get_one_number_votes(self, value, users=None):
-        """
-        For Number voting. Returns number votes for the specified value as a QuerySet. Can specify a subset of users to count votes of. If no subset is specified, then votes from all users will be counted.
-        """
-        if users:
-            return NumberVote.objects.filter(number_value=value, proposal=self, user__in=users)
-        return NumberVote.objects.filter(number_value=value, proposal=self)
-
-    def save(self, *args, **kwargs):
-        """
-        Saves the proposal. Note: Only meant for internal use.
-
-        :meta private:
-        """
-        if not self.pk:
-            self.data = DataStore.objects.create()
-        super(Proposal, self).save(*args, **kwargs)
-
-    def _pass_evaluation(self):
-        """
-        Sets the proposal to PASSED.
-
-        :meta private:
-        """
-        self.status = Proposal.PASSED
-        self.save()
-        action = self.action
-        actstream_action.send(action, verb='was passed', community_id=action.community.id, action_codename=action.action_type)
-        if self.governance_process:
-            try:
-                self.governance_process.proxy.close()
-            except NotImplementedError:
-                pass
-
-    def _fail_evaluation(self):
-        """
-        Sets the proposal to FAILED.
-
-        :meta private:
-        """
-        self.status = Proposal.FAILED
-        self.save()
-        action = self.action
-        actstream_action.send(action, verb='was failed', community_id=action.community.id, action_codename=action.action_type)
-        if self.governance_process:
-            try:
-                self.governance_process.proxy.close()
-            except NotImplementedError:
-                pass
 
 class BaseAction(PolymorphicModel):
     """Base Action"""
@@ -701,8 +406,8 @@ class BaseAction(PolymorphicModel):
     kind = None
     """Kind of action. One of 'platform' or 'constitution' or 'trigger'. Do not override."""
 
-    data_store = models.OneToOneField(DataStore, models.CASCADE, null=True, blank=True)
-    """Datastore for persisting any additional data related to the proposal."""
+    # Read-only compatibility link for records created by the retired runtime.
+    legacy_data_store = models.OneToOneField("policyengine.DataStore", models.CASCADE, null=True, blank=True, db_column="data_store_id")
 
     def __str__(self):
         return self._meta.verbose_name.title()
@@ -782,7 +487,7 @@ class GovernableAction(BaseAction, PolymorphicModel):
             # logger.debug("GovernableAction::save executing?", extra={"GovernableAction::save.should_execute": should_execute, "GovernableAction::save.initiator": self.initiator, "GovernableAction::save.can_execute_perm": can_execute_perm, "GovernableAction::save.can_not_propose": can_not_propose})
             if should_execute:
                 # logger.debug("GovernableAction::execute")
-                self.execute()  # No `Proposal` is created because we don't evaluate it
+                self.execute()  # Explicit permission to execute bypasses request evaluation.
                 super(GovernableAction, self).save(*args, **kwargs)
                 # logger.debug("GovernableAction::evaluate")
                 ExecutedActionTriggerAction.from_action(self).evaluate()
@@ -936,8 +641,6 @@ class Policy(models.Model):
         return f"{self.kind.capitalize()} Policy: {self.name}"
 
 
-
-
 class PolicyMigrationArchive(models.Model):
     """Source snapshots from the retired staged runtime; never executed."""
     source_model = models.CharField(max_length=100)
@@ -982,7 +685,8 @@ class ScheduledCallback(models.Model):
     run = models.ForeignKey("PolicyRun", models.CASCADE, null=True, related_name="callbacks")
     request = models.ForeignKey("ActionRequest", models.SET_NULL, null=True)
     cancelled_at = models.DateTimeField(null=True)
-    proposal = models.ForeignKey('Proposal', models.SET_NULL, null=True, blank=True)
+    # Historical callback link; new callbacks use run/request.
+    legacy_proposal = models.ForeignKey("policyengine.Proposal", models.SET_NULL, null=True, blank=True, db_column="proposal_id")
     run_at = models.DateTimeField()
     function_name = models.CharField(max_length=255)
     args = models.JSONField(default=list)
@@ -1001,77 +705,12 @@ class ScheduledCallback(models.Model):
     def __str__(self):
         return f"ScheduledCallback({self.policy_id}, {self.function_name}, {self.run_at})"
 
-class UserVote(models.Model):
-    """UserVote"""
-
-    user = models.ForeignKey(CommunityUser, models.CASCADE)
-    """The user who cast the vote."""
-
-    proposal = models.ForeignKey(Proposal, models.CASCADE)
-    """The policy proposal that initiated the vote."""
-
-    vote_time = models.DateTimeField(auto_now_add=True)
-    """Datetime object representing when the vote was cast."""
-
-    class Meta:
-        abstract = True
-
-    def get_time_elapsed(self):
-        """
-        Returns a datetime object representing the time elapsed since the vote was cast.
-        """
-        return datetime.now(timezone.utc) - self.vote_time
-
-class SelectVote(UserVote):
-    """ where a user assigns a option to a candidate"""
-    candidate = models.CharField(max_length=100)
-    """The candidate that the user voted for."""
-
-    option = models.CharField(max_length=100)
-    """The option that the user selected."""
-
-    def __str__(self):
-        return str(self.user) + ' : selected ' + str(self.option) + " for  " + str(self.candidate)
-
-class BooleanVote(UserVote):
-    """BooleanVote"""
-
-    TRUE_FALSE_CHOICES = (
-        (True, 'Yes'),
-        (False, 'No')
-    )
-    boolean_value = models.BooleanField(
-        null=True,
-        choices=TRUE_FALSE_CHOICES,
-        default=True
-    )
-    """The value of the vote. Either True ('Yes') or False ('No')."""
-
-    def __str__(self):
-        return str(self.user) + ' : ' + str(self.boolean_value)
-
-class ChoiceVote(UserVote):
-    """ChoiceVote"""
-
-    value = models.CharField(max_length=100)
-    """The value of the vote."""
-
-    def __str__(self):
-        return str(self.user) + ' : ' + str(self.value)
-
-class NumberVote(UserVote):
-    """NumberVote"""
-
-    number_value = models.IntegerField(null=True)
-    """The value of the vote. Must be an integer."""
-
-    def __str__(self):
-        return str(self.user) + ' : ' + str(self.number_value)
 
 class GovernableActionForm(ModelForm):
     class Meta:
         model = GovernableAction
         exclude = [
+            "legacy_data_store",
             "initiator",
             "community",
             "community_revert",
@@ -1114,7 +753,9 @@ def post_delete_community_platform(sender, instance, **kwargs):
 
     plugin.delete()
 
-# Keep historical records/imports readable while routing new execution through runs.
+# Register runtime and optional feature records with the same Django app.
 from policyengine.runtime_models import (PolicyRevision, PolicyEvent, PolicyRun, EventSubscription,
-    EventDelivery, ActionRequest, ActionAuthority, Vote, Ballot)
-PolicyStoreEntry = StateEntry
+    EventDelivery, ActionRequest, ActionAuthority)
+from policyengine.features import models as _feature_models
+# Historical tables remain registered only for migrations and archive inspection.
+from policyengine.history import models as _history_models

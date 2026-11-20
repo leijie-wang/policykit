@@ -25,7 +25,7 @@ def is_policykit_action(community, value_to_match, key_to_match, api_name):
     # logger.debug("is_policykit_action", extra={"is_policykit_action.value_to_match": value_to_match, "is_policykit_action.key_to_match": key_to_match, "is_policykit_action.api_name": api_name})
     current_time_minus = datetime.datetime.now() - datetime.timedelta(seconds=2)
 
-    logs = LogAPICall.objects.filter(community=community, proposal_time__gte=current_time_minus).filter(
+    logs = LogAPICall.objects.filter(community=community, created_at__gte=current_time_minus).filter(
         Q(call_type=api_name) | Q(call_type="slack.method")
     )
     # logger.debug(f">is_policykit_action: {logs.count()} possible matches for {api_name} with key '{key_to_match}' equal to '{value_to_match}'")
@@ -114,19 +114,3 @@ def slack_event_to_platform_action(community, event_type, data, initiator):
             new_api_action.timestamp = event["item"]["message"]["ts"]
 
     return new_api_action
-
-
-def infer_channel(proposal):
-    """
-    If this proposal was initiated by an action on slack, get the channel where it occurred
-    """
-    action = proposal.action
-    if not action.community.platform == "slack":
-        # the action occurred off slack, so we can't guess the channel
-        return None
-    if hasattr(action, "channel") and action.channel:
-        return action.channel
-    if action.kind == PolicyActionKind.TRIGGER and hasattr(action, "action") and hasattr(action.action, "channel"):
-        # action is a trigger from a governable action
-        return action.action.channel
-    return None

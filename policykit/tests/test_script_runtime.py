@@ -12,7 +12,7 @@ from django.utils import timezone
 
 import tests.utils as TestUtils
 from policyengine import script_runtime
-from policyengine.models import CommunityRole, PolicyStoreEntry, ScheduledCallback
+from policyengine.models import CommunityRole, StateEntry, ScheduledCallback
 from policyengine.script_runtime import PlatformAdapter, PolicyScriptError
 from policyengine.tasks import fire_due_scheduled_callbacks
 
@@ -516,7 +516,7 @@ class PolicyStoreConcurrencyTests(TransactionTestCase):
         store = script_runtime.PolicyStore(self.policy)
         for key in keys:
             self.assertEqual(store.get(key), {"v": key}, f"lost the write to {key}")
-        self.assertEqual(PolicyStoreEntry.objects.filter(policy=self.policy).count(), len(keys))
+        self.assertEqual(StateEntry.objects.filter(policy=self.policy).count(), len(keys))
 
     def test_concurrent_writes_to_the_same_key_settle_on_one_value(self):
         store = script_runtime.PolicyStore(self.policy)
@@ -530,7 +530,7 @@ class PolicyStoreConcurrencyTests(TransactionTestCase):
         self.assertIn(store.get("contended"), list(range(8)))
         # A neighbouring key must survive a contended write to a different key.
         self.assertEqual(store.get("untouched"), "keep me")
-        self.assertEqual(PolicyStoreEntry.objects.filter(policy=self.policy, key="contended").count(), 1)
+        self.assertEqual(StateEntry.objects.filter(policy=self.policy, key="contended").count(), 1)
 
     def test_store_supports_both_method_and_dict_styles(self):
         store = script_runtime.PolicyStore(self.policy)

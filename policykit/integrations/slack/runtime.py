@@ -111,11 +111,8 @@ class SlackPlatformAdapter(PlatformAdapter):
         ]
 
     def post_message(self, target_id, text):
-        # chat.postMessage takes a user id in `channel` and delivers a DM, so one
-        # call covers both "post to a channel" and "DM a user" -- which is why
-        # this goes through _make_generic_api_call() rather than
-        # SlackCommunity.post_message(), whose post_type/users signature is
-        # built around a Proposal a script doesn't have.
+        # Slack accepts a channel ID or a user ID here, so this operation
+        # supports both channel messages and direct messages.
         #
         # _make_generic_api_call() itself is what records the call via
         # LogAPICall: is_policykit_action() matches incoming Slack events

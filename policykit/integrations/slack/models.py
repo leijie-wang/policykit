@@ -7,7 +7,6 @@ from policyengine.models import (
     CommunityPlatform,
     CommunityUser,
     GovernableAction,
-    Proposal,
 )
 from policyengine.metagov_app import metagov
 
@@ -28,7 +27,7 @@ class SlackCommunity(CommunityPlatform):
 
     team_id = models.CharField("team_id", max_length=150, unique=True)
 
-    def _execute_platform_action(self, action, delete_policykit_post=False):
+    def _execute_platform_action(self, action):
         obj = action
 
         if not obj.community_origin or (obj.community_origin and obj.community_revert):
@@ -61,19 +60,9 @@ class SlackCommunity(CommunityPlatform):
                 logger.error(f"Error making API call in _execute_platform_action: {e}")
                 raise
 
-            # delete PolicyKit Post
-            if delete_policykit_post:
-                for e in Proposal.objects.filter(action=action):
-                    if e.vote_post_id:
-                        values = {
-                            "token": admin_user_token,
-                            "ts": e.vote_post_id,
-                            "channel": obj.channel,
-                        }
-                        self._make_generic_api_call("chat.delete", values)
 
     def post_message(
-        self, proposal, text, users=None, post_type="channel", channel=None, thread_ts=None, reply_broadcast=False
+        self, text, users=None, post_type="channel", channel=None, thread_ts=None, reply_broadcast=False
     ):
         """
         POST TYPES:
@@ -89,7 +78,6 @@ class SlackCommunity(CommunityPlatform):
         if len(usernames) == 0 and post_type in ["mpim", "im", "ephemeral"]:
             raise Exception(f"user(s) required for post type '{post_type}'")
 
-        channel = channel or SlackUtils.infer_channel(proposal)
         if channel is None and post_type in ["channel", "ephemeral"]:
             raise Exception(f"channel required for post type '{post_type}'")
 
@@ -307,7 +295,6 @@ class SlackRenameConversation(GovernableAction):
             "token": self.initiator.access_token or SlackUtils.get_admin_user_token(community=self.community),
         }
         super()._revert(values=values, call=SLACK_METHOD_ACTION)
-
 
 
 class SlackJoinConversation(GovernableAction):

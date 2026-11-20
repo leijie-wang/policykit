@@ -16,7 +16,7 @@ import time
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-LOCAL = ROOT / ".local"
+LOCAL = Path(os.environ.get("POLICYKIT_LOCAL_DIR", ROOT / ".local")).resolve()
 LOCAL.mkdir(exist_ok=True)
 PYTHON = LOCAL / "venv/bin/python"
 STATE = LOCAL / "processes.json"
@@ -28,10 +28,27 @@ def profile():
     return json.loads(PROFILE.read_text())["profile"] if PROFILE.exists() else "demo"
 
 
+def database_name():
+    import re
+    config = json.loads(PROFILE.read_text()) if PROFILE.exists() else {}
+    name = config.get("database") or ("policykit_slack_local" if profile() == "slack" else "policykit_local")
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", name):
+        raise SystemExit("Choose a simple local PostgreSQL database name in .local/profile.json")
+    return name
+
+
+def broker_database():
+    config = json.loads(PROFILE.read_text()) if PROFILE.exists() else {}
+    value = config.get("broker_database", 1 if profile() == "slack" else 0)
+    if not isinstance(value, int) or not 0 <= value <= 15:
+        raise SystemExit("Redis database must be between 0 and 15")
+    return value
+
+
 def slack_configuration():
     """Read only the existing local Slack/tunnel configuration, never log it."""
     values = {}
-    path = ROOT / ".env"
+    path = LOCAL.parent / ".env"
     if path.exists():
         for line in path.read_text().splitlines():
             key, separator, value = line.partition("=")
@@ -74,7 +91,7 @@ def environment():
         CONFIG.chmod(0o600)
     live_slack = profile() == "slack"
     env = {**(slack_configuration() if live_slack else {}), **json.loads(CONFIG.read_text()), **authoring_configuration(), **os.environ}
-    database = "policykit_slack_local" if live_slack else "policykit_local"
+    database = database_name()
     frontend = "http://localhost:5173"
     if live_slack:
         frontend = env.get("POLICYKIT_PUBLIC_URL") or "https://" + env.get("DOMAIN", "")
@@ -90,10 +107,9 @@ def environment():
         env["POLICYKIT_PUBLIC_HOST"] = parsed.hostname
     env.update({"DJANGO_SETTINGS_MODULE": "policykit.slack_local_settings" if live_slack else "policykit.local_settings",
                 "POLICYKIT_LOCAL_DATABASE_URL": f"postgres://{getpass.getuser()}@127.0.0.1:55440/{database}",
-                "POLICYKIT_LOCAL_BROKER_URL": f"redis://127.0.0.1:56379/{1 if live_slack else 0}",
+                "POLICYKIT_LOCAL_BROKER_URL": f"redis://127.0.0.1:56379/{broker_database()}",
                 "POLICYKIT_FRONTEND_URL": frontend,
-                "LOG_FILE": str(LOCAL / "django.log"),
-                "POLICYKIT_SANDBOX_SOURCE": env.get("POLICYKIT_SANDBOX_SOURCE", str(ROOT.parent / "pk-sandbox"))})
+                "LOG_FILE": str(LOCAL / "django.log")})
     return env
 
 
@@ -109,7 +125,7 @@ def database_start():
     if status.returncode:
         command([pg_binary("pg_ctl"), "-D", data, "-l", LOCAL / "postgres.log", "-o",
                  f"-p 55440 -h 127.0.0.1 -k {LOCAL}", "start"])
-    database = "policykit_slack_local" if profile() == "slack" else "policykit_local"
+    database = database_name()
     exists = subprocess.check_output([pg_binary("psql"), "-h", "127.0.0.1", "-p", "55440", "-d", "postgres", "-Atc",
                                       f"SELECT 1 FROM pg_database WHERE datname='{database}'"], text=True).strip()
     if not exists:
@@ -122,7 +138,8 @@ def setup():
         if not python:
             raise SystemExit("Python 3.11 is required for the existing Django dependency set.")
         command([python, "-m", "venv", LOCAL / "venv"])
-    command([PYTHON, "-m", "pip", "install", "-r", ROOT / "requirements-local.txt"])
+    command([PYTHON, "-m", "pip", "install", "-r", ROOT / "requirements-local.txt"], cwd=ROOT)
+    command([PYTHON, "-m", "pip", "install", "--no-deps", "-e", ROOT / "vendor/metagov"], cwd=ROOT)
     command(["npm", "ci"], cwd=ROOT / "frontend")
     database_start()
     manage("migrate", "--noinput")
@@ -199,8 +216,6 @@ def wait_for_tunnel(public_url):
 def up():
     if not PYTHON.exists():
         raise SystemExit("Run python3 scripts/dev.py setup first.")
-    if not Path(environment()["POLICYKIT_SANDBOX_SOURCE"]).joinpath("sandboxengine/policyengine/tasks.py").exists():
-        print("Coding-agent testing needs POLICYKIT_SANDBOX_SOURCE pointing to pk-sandbox; the rest of PolicyKit can still run.")
     database_start()
     manage("migrate", "--noinput")
     manage("collectstatic", "--noinput", "--verbosity", "0")

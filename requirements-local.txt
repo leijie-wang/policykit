@@ -1,4 +1,4 @@
-# Tested local stack, Python 3.11. The production dependency set is unchanged.
+# Tested local stack, Python 3.11, including this checkout's Metagov gateway.
 Django==3.2.25
 django-polymorphic==3.1.0
 django-activity-stream==2.0.0
@@ -28,5 +28,5 @@ social-auth-core
 sentry-sdk
 drf-yasg==1.21.7
 requests-mock
-metagov @ git+https://github.com/metagov/gateway.git@41f4f3507c9e7c320f6eaad9a07b0879323340c9#subdirectory=metagov
+./vendor/metagov
 -r policykit/coding_agent/requirements.txt

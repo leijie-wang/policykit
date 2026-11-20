@@ -104,8 +104,10 @@ def propose_action(request, platform, action_type):
     action.community = user.community
     action.initiator = user
     action.save()
-    proposal = Proposal.objects.filter(action=action).first()
-    return Response({"action_id": action.pk, "proposal_id": proposal.pk if proposal else None}, status=201)
+    from policyengine.models import ActionRequest
+    decision = ActionRequest.objects.filter(action=action).first()
+    return Response({"action_id": action.pk, "request_id": decision.pk if decision else None,
+                     "status": decision.status if decision else "executed"}, status=201)
 
 
 @api_view(["GET"])

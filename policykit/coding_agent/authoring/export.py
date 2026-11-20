@@ -123,7 +123,7 @@ def _format_variable_value(value) -> str:
 
 def render_policy_text(policy_object: dict) -> str:
     """Flattens the validated policy_object into the single natural-language
-    string the actual codegen pipeline (pk-sandbox-pipeline /execute) expects
+    specification string passed to the PolicyKit coding agent
     as `policy_text` — that API takes plain text, not structured JSON, so this
     is the last-mile translation. Deterministic on purpose: the policy_object
     is already disambiguated (event vs. condition vs. exception, every value

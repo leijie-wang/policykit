@@ -65,18 +65,20 @@ def sign_out(request):
 def policy_data(policy, detail=False):
     data = {"id": policy.pk, "name": policy.name, "description": policy.description,
             "kind": policy.kind, "is_active": policy.is_active,
-            "runtime": "policykit-script-v1", "modified_at": policy.modified_at}
+            "runtime": "policykit-script-v2", "modified_at": policy.modified_at}
     if detail:
         data.update({"authoring": PolicyAuthoringState.objects.filter(policy=policy).values_list("data", flat=True).first(),
                      "script_code": policy.script_code, "initialized": policy.initialized,
                      "handlers": policy.handler_registry,
-                     "store": dict(policy.store_entries.values_list("key", "value")),
+                     "configuration": policy.configuration, "capabilities": policy.capabilities,
+                     "revision": policy.active_revision.number if policy.active_revision_id else None,
+                     "subscriptions": list(policy.subscriptions.filter(active=True, run__isnull=True).values("event_type", "handler", "conditions")),
                      "needs_rewrite": not bool(policy.script_code.strip())})
     return data
 
 
 def draft_fields(data):
-    if set(data) - {"name", "description", "kind", "script_code", "authoring"}:
+    if set(data) - {"name", "description", "kind", "script_code", "authoring", "configuration", "capabilities"}:
         raise ValidationError("Only name, description, kind, script code, and authoring draft may be changed")
     name = data.get("name", "")
     description = data.get("description", "")
@@ -98,7 +100,13 @@ def draft_fields(data):
         raise ValidationError(f"Python syntax error on line {exc.lineno}: {exc.msg}") from exc
     if not any(isinstance(node, ast.FunctionDef) and node.name == "setup" for node in tree.body):
         raise ValidationError("The script needs a setup(ctx) function")
-    return {"name": name.strip(), "description": description, "kind": kind, "script_code": code}
+    from policyengine.capabilities import requested_capabilities
+    config = data.get("configuration", {})
+    grants = data.get("capabilities", requested_capabilities(code))
+    if not isinstance(config, dict) or not isinstance(grants, list) or any(not isinstance(g, str) for g in grants):
+        raise ValidationError("Configuration must be an object and capabilities a list of names")
+    return {"name": name.strip(), "description": description, "kind": kind, "script_code": code,
+            "configuration": config, "capabilities": grants}
 
 
 @api_view(["GET", "POST"])
@@ -185,3 +193,33 @@ def legacy_frontend(request, path=""):
     if page in ("policy", "editor") and request.GET.get("policy", "").isdigit():
         target = f"policies/{int(request.GET['policy'])}"
     return frontend_redirect(request, target)
+
+
+@api_view(["GET", "PUT"])
+@permission_classes([IsAuthenticated])
+@transaction.atomic
+def policy_authority(request, policy_id):
+    """Explicitly choose one decision policy for an action. Grants and bindings are visible."""
+    from policyengine.models import ActionAuthority
+    policy = get_object_or_404(Policy, pk=policy_id, community=community_for(request))
+    require_admin(request)
+    if request.method == "PUT":
+        action_types = request.data.get("action_types", [])
+        if not policy.initialized or "governance.decide" not in policy.capabilities:
+            raise ValidationError("Install a policy with the governance.decide capability first")
+        if not isinstance(action_types, list) or any(not isinstance(name, str) for name in action_types):
+            raise ValidationError("action_types must be a list of qualified operation names")
+        from policyengine.utils import get_action_classes
+        platforms = [p.platform for p in policy.community.get_platform_communities()]
+        allowed = {f"{cls._meta.app_label}.{cls._meta.model_name}" for platform in platforms + ["constitution"]
+                   for cls in get_action_classes(platform) if cls.kind == policy.kind}
+        allowed.add(f"{policy.kind}.*")
+        if set(action_types) - allowed:
+            raise ValidationError("Choose operations in this policy's governance scope")
+        ActionAuthority.objects.filter(policy=policy).exclude(action_type__in=action_types).delete()
+        for name in action_types:
+            existing = ActionAuthority.objects.filter(community=policy.community, action_type=name).first()
+            if existing and existing.policy_id != policy.pk:
+                raise ValidationError("Another policy owns this operation; remove that assignment explicitly first")
+            ActionAuthority.objects.get_or_create(community=policy.community, action_type=name, policy=policy)
+    return Response({"action_types": list(policy.authorities.values_list("action_type", flat=True))})

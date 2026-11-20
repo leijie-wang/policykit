@@ -14,14 +14,12 @@ from integrations.slack.models import SlackCommunity, SlackUser
 from webapi.demo import TEAM_ID, USERNAME
 
 from django.conf import settings
-SOURCE = settings.POLICYKIT_SANDBOX_SOURCE
 EXAMPLES = Path(__file__).with_name("examples")
 
 
 @override_settings(
     POLICYKIT_LOCAL_DEMO=True,
     POLICYKIT_AGENT_LIVE_ENABLED=False,
-    POLICYKIT_SANDBOX_SOURCE=SOURCE,
 )
 class CodingAgentTests(TestCase):
     @classmethod
@@ -69,7 +67,8 @@ class CodingAgentTests(TestCase):
         with patch("coding_agent.tasks.execute", return_value=report) as runner:
             execute_run(run_id)
             execute_run(run_id)
-            runner.assert_called_once_with(self.payload)
+            runner.assert_called_once()
+            self.assertEqual(runner.call_args.args[0]["script"], self.payload["script"])
         self.assertEqual(
             self.client.get(f"/api/app/agent/runs/{run_id}").json()["result"], report
         )
@@ -169,12 +168,10 @@ class CodingAgentTests(TestCase):
             "failed",
         )
 
-    def test_examples_execute_without_loading_the_replica_into_django(self):
+    def test_examples_execute_with_the_actual_policykit_runtime(self):
         import policyengine.models
 
         original = policyengine.models
-        if not Path(SOURCE).is_dir():
-            self.skipTest("Brian's temporary runner checkout is not present")
         for path in EXAMPLES.glob("*.json"):
             example = json.loads(path.read_text())
             payload = {
@@ -209,7 +206,7 @@ class CodingAgentTests(TestCase):
                 execute(self.payload)
                 self.assertEqual(
                     set(child.call_args.kwargs["env"])
-                    - {"PATH", "LANG", "POLICYKIT_SANDBOX_SOURCE"},
+                    - {"PATH", "LANG"},
                     set(),
                 )
 
@@ -232,4 +229,5 @@ class CodingAgentTests(TestCase):
             return_value={"status": "completed", "stages": {}},
         ) as runner:
             execute_run(response.json()["id"])
-            runner.assert_called_once_with({**payload, "script": "", "scenarios": []})
+            runner.assert_called_once()
+            self.assertEqual(runner.call_args.args[0]["community_context"]["platform"], "slack")

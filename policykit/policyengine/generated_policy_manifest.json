@@ -1,70 +1,183 @@
 {
+  "runtime": "policykit-script-v2",
+  "state_scopes": {
+    "ctx.store": "Policy-owned shared state",
+    "ctx.run.state": "Run-owned state",
+    "ctx.config": "Read-only configuration pinned to the revision"
+  },
+  "run_methods": [
+    {
+      "name": "run.cancel",
+      "signature": "run.cancel()",
+      "description": ""
+    },
+    {
+      "name": "run.complete",
+      "signature": "run.complete()",
+      "description": "End execution. Store approval, winners, or other outcomes in state first."
+    },
+    {
+      "name": "run.on",
+      "signature": "run.on(event_type, handler, where=None)",
+      "description": "Listen only for this run; ctx.run will be bound when the handler executes."
+    },
+    {
+      "name": "run.pause",
+      "signature": "run.pause()",
+      "description": ""
+    },
+    {
+      "name": "run.resume",
+      "signature": "run.resume()",
+      "description": "Resume listening; already failed deliveries are not replayed."
+    },
+    {
+      "name": "run.schedule",
+      "signature": "run.schedule(delay_seconds, func, *args)",
+      "description": "Schedule a callback bound to this run and its pinned revision."
+    },
+    {
+      "name": "ctx.runs.get",
+      "signature": "ctx.runs.get(run_id)",
+      "description": "Reopen an owned active/paused run by an explicitly stored ID. No history search."
+    },
+    {
+      "name": "ctx.runs.start",
+      "signature": "ctx.runs.start(label='', state=None)",
+      "description": "Explicitly create a workflow; ignored events need not create a run."
+    }
+  ],
+  "vote_methods": [
+    {
+      "name": "ctx.votes.get",
+      "signature": "ctx.votes.get(vote_id)",
+      "description": "Access a vote owned by this policy and this run (if one is bound)."
+    },
+    {
+      "name": "ctx.votes.open",
+      "signature": "ctx.votes.open(target, title, options=None, eligible_voters=None)",
+      "description": "Open one independent choice vote. None means all workspace members may vote."
+    },
+    {
+      "name": "vote.ballots",
+      "signature": "vote.ballots()",
+      "description": ""
+    },
+    {
+      "name": "vote.close",
+      "signature": "vote.close()",
+      "description": ""
+    },
+    {
+      "name": "vote.on",
+      "signature": "vote.on(handler, event_type='vote.changed')",
+      "description": ""
+    },
+    {
+      "name": "vote.results",
+      "signature": "vote.results()",
+      "description": "Counts, without any built-in pass/fail or majority rule."
+    }
+  ],
+  "request_methods": [
+    {
+      "name": "ctx.request.approve",
+      "signature": "ctx.request.approve()",
+      "description": ""
+    },
+    {
+      "name": "ctx.request.reject",
+      "signature": "ctx.request.reject()",
+      "description": ""
+    }
+  ],
+  "run_properties": [
+    "id",
+    "status",
+    "state",
+    "votes"
+  ],
+  "vote_properties": [
+    "id",
+    "status"
+  ],
+  "routing": "where compares scalar values (or {'in': [...]}), on actor_id/mode/platform_id/data.<field>. Run listeners bind ctx.run. Complex filters stay in handlers.",
   "platform": "slack",
   "ctx_methods": [
     {
       "name": "ctx.approve",
       "signature": "ctx.approve()",
-      "description": "Approve the action that triggered this evaluation. No-op when there is no triggering action (installation or a standalone callback)."
+      "description": "Compatibility spelling for ctx.request.approve(); only valid for a governed request."
+    },
+    {
+      "name": "ctx.cancel_timer",
+      "signature": "ctx.cancel_timer(timer_id)",
+      "description": ""
     },
     {
       "name": "ctx.execute_action",
       "signature": "ctx.execute_action(action_type, **params)",
-      "description": "Run a platform action now, e.g. ctx.execute_action(\"slackpinmessage\", channel=..., timestamp=...). Types and params are under \"actions\". No vote; for the triggering action use approve()/reject()."
+      "description": "Execute an explicitly granted operation. Does not decide the incoming event."
     },
     {
       "name": "ctx.get_channel",
       "signature": "ctx.get_channel(channel_id)",
-      "description": "The channel with this ID (not name), or None."
+      "description": ""
     },
     {
       "name": "ctx.get_channels",
       "signature": "ctx.get_channels()",
-      "description": "All channels, each with .id and .name."
+      "description": ""
     },
     {
       "name": "ctx.get_members",
       "signature": "ctx.get_members()",
-      "description": "All members of this community."
+      "description": ""
     },
     {
       "name": "ctx.get_message_reactions",
       "signature": "ctx.get_message_reactions(channel_id, timestamp)",
-      "description": "Reactions on a message, as a list of {\"name\": emoji, \"count\": n}."
+      "description": ""
     },
     {
       "name": "ctx.get_user",
       "signature": "ctx.get_user(user_id)",
-      "description": "A member by ID, with .id and .roles (role names), or None."
+      "description": ""
     },
     {
       "name": "ctx.log",
       "signature": "ctx.log(message, level='info')",
-      "description": "Write to this evaluation's EvaluationLog, so it shows on the dashboard's Logs page. Falls back to the module logger when there is no evaluation in progress (install, or a scheduled callback)."
+      "description": ""
     },
     {
       "name": "ctx.now",
       "signature": "ctx.now()",
-      "description": "Current time as a timezone-aware datetime."
+      "description": ""
+    },
+    {
+      "name": "ctx.off",
+      "signature": "ctx.off(subscription_id)",
+      "description": ""
     },
     {
       "name": "ctx.on",
-      "signature": "ctx.on(event_type, handler)",
-      "description": "Register a top-level function as the handler for an event type. Call from setup(): only the function's NAME is kept, so closures and lambdas are rejected, as in schedule()."
+      "signature": "ctx.on(event_type, handler, where=None)",
+      "description": "Register a conservative subscription. Complex validation stays in the handler."
     },
     {
       "name": "ctx.post_message",
       "signature": "ctx.post_message(target_id, text)",
-      "description": "Post text to a channel ID, or DM a user by passing their user ID."
+      "description": ""
     },
     {
       "name": "ctx.reject",
       "signature": "ctx.reject()",
-      "description": "Reject the triggering action: mark the proposal failed and revert it if it is reversible (for a Slack message, that deletes it)."
+      "description": "Reject an explicit request. Never deletes an observed platform message."
     },
     {
       "name": "ctx.schedule",
       "signature": "ctx.schedule(delay_seconds, func, *args)",
-      "description": "Call func(*args, ctx) after delay_seconds, durably. Writes a row; holds nothing in memory."
+      "description": "One durable callback; it receives ctx last, with the same run and revision."
     },
     {
       "name": "ctx.store.get",
@@ -72,9 +185,19 @@
       "description": ""
     },
     {
+      "name": "ctx.store.increment",
+      "signature": "ctx.store.increment(key, amount=1)",
+      "description": "Atomically add a number, including when the key does not yet exist."
+    },
+    {
       "name": "ctx.store.keys",
       "signature": "ctx.store.keys()",
       "description": ""
+    },
+    {
+      "name": "ctx.store.namespace",
+      "signature": "ctx.store.namespace(name)",
+      "description": "An isolated subspace inside this owner's script state."
     },
     {
       "name": "ctx.store.remove",
@@ -84,19 +207,22 @@
     {
       "name": "ctx.store.set",
       "signature": "ctx.store.set(key, value)",
-      "description": "Store a JSON-serialisable value under key."
+      "description": ""
     },
     {
       "name": "ctx.store.setdefault",
-      "signature": "ctx.store.setdefault(key, default)",
+      "signature": "ctx.store.setdefault(key, default=None)",
       "description": ""
     }
   ],
   "event_attributes": [
+    "id",
     "type",
     "data",
     "actor_id",
-    "timestamp"
+    "timestamp",
+    "mode",
+    "platform_id"
   ],
   "events": [
     {
@@ -114,6 +240,62 @@
       "data_fields": [
         "action_type",
         "channel_id"
+      ]
+    },
+    {
+      "type": "slack.message",
+      "data_fields": [
+        "text",
+        "channel_id",
+        "message_id",
+        "thread_id",
+        "timestamp"
+      ]
+    },
+    {
+      "type": "slack.member_joined_channel",
+      "data_fields": [
+        "channel_id"
+      ]
+    },
+    {
+      "type": "slack.reaction_added",
+      "data_fields": [
+        "channel_id",
+        "message_id",
+        "reaction"
+      ]
+    },
+    {
+      "type": "slack.reaction_removed",
+      "data_fields": [
+        "channel_id",
+        "message_id",
+        "reaction"
+      ]
+    },
+    {
+      "type": "slack.block_actions",
+      "data_fields": [
+        "channel_id",
+        "message_id",
+        "action_id",
+        "value",
+        "actions"
+      ]
+    },
+    {
+      "type": "vote.changed",
+      "data_fields": [
+        "vote_id",
+        "run_id"
+      ]
+    },
+    {
+      "type": "vote.closed",
+      "data_fields": [
+        "vote_id",
+        "run_id"
       ]
     }
   ],

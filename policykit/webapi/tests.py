@@ -5,7 +5,8 @@ from django.core.management import call_command
 from django.test import Client, TestCase, override_settings
 
 from integrations.slack.models import SlackCommunity, SlackUser
-from policyengine.models import CommunityRole, Policy, Proposal
+from policyengine.models import CommunityRole, Policy, Proposal, PolicyRun
+from policyengine.state import StateStore
 from webapi.demo import TEAM_ID, USERNAME
 
 
@@ -25,7 +26,8 @@ class WebApiTests(TestCase):
         ids = list(Policy.objects.values_list("pk", flat=True))
         call_command("seed_local_demo", verbosity=0)
         self.assertEqual(Policy.objects.count(), 3)
-        self.assertEqual(Proposal.objects.count(), 2)
+        self.assertEqual(Proposal.objects.count(), 0)
+        self.assertEqual(PolicyRun.objects.count(), 1)
         self.assertEqual(list(Policy.objects.values_list("pk", flat=True)), ids)
 
     def test_demo_login_requires_csrf_and_is_opt_in(self):
@@ -43,8 +45,11 @@ class WebApiTests(TestCase):
         for message, decision in (("spam offer", "failed"), ("Hello everyone", "passed")):
             result = self.client.post("/api/app/demo/events", {"policy_id": policy.pk, "text": message}, content_type="application/json")
             self.assertEqual(result.status_code, 200)
-            self.assertEqual(result.json()["status"], decision)
-            self.assertEqual(result.json()["store"]["last_message"], message)
+            self.assertEqual(result.json()["status"], "completed")
+            run = PolicyRun.objects.get(pk=result.json()["run_id"])
+            self.assertEqual(StateStore(policy, run).get("outcome"), "rejected" if decision == "failed" else "approved")
+            self.assertEqual(StateStore(policy, run).get("message"), message)
+            self.assertNotIn("last_message", result.json()["store"])
 
     def test_policy_replay_uses_local_adapter(self):
         policy = Policy.objects.get(name="Report acknowledgements")

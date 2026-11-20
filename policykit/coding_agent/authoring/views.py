@@ -30,24 +30,30 @@ def provider_configured():
 
 
 def community_context(user):
-    community = user.community.community
-    return {"name": community.community_name, "platform": user.community.platform,
-            "roles": list(community.get_roles().values_list("role_name", flat=True)),
-            "channels": [], "description": ""}
+    from coding_agent.context import for_community
+    try:
+        return for_community(user.community.community)
+    except Exception:
+        return {"name":user.community.community.community_name,"platform":user.community.platform,
+                "roles":list(user.community.community.get_roles().values_list("role_name",flat=True)),
+                "channels":[], "description":"", "context_error":"Could not load Slack channels. Check Settings → Integrations."}
+
 
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def context(request):
-    return Response({"community": community_context(get_user(request)),
+    community = community_context(get_user(request))
+    return Response({"community": community,
                      "live_authoring": bool(settings.POLICYKIT_AGENT_LIVE_ENABLED and authoring_model() and provider_configured()),
-                     "live_generation": bool(settings.POLICYKIT_AGENT_LIVE_ENABLED and provider_configured())})
+                     "live_generation": bool(settings.POLICYKIT_AGENT_LIVE_ENABLED and provider_configured() and not community.get("context_error"))})
 
 
-def call_model(messages, system):
+def call_model(messages, system, model=None):
     """Only backend environment credentials are used; never forward them elsewhere."""
     if not settings.POLICYKIT_AGENT_LIVE_ENABLED or not authoring_model() or not provider_configured():
         raise AssistantUnavailable("Live authoring is disabled. You can edit the draft or start from the supplied example.")
+    model = model or authoring_model()
     region = os.environ.get("AWS_REGION", "us-east-1")
     try:
         if os.environ.get("AWS_BEARER_TOKEN_BEDROCK"):
@@ -56,7 +62,7 @@ def call_model(messages, system):
             if not re.fullmatch(r"[a-z]{2}(?:-[a-z]+)+-\d", region):
                 raise ValueError("Invalid region")
             response = requests.post(
-                f"https://bedrock-runtime.{region}.amazonaws.com/model/{quote(authoring_model(), safe='')}/converse",
+                f"https://bedrock-runtime.{region}.amazonaws.com/model/{quote(model, safe='')}/converse",
                 headers={"Authorization": "Bearer " + os.environ["AWS_BEARER_TOKEN_BEDROCK"]},
                 json={"system": [{"text": system}], "messages": messages,
                       "inferenceConfig": {"maxTokens": 12000}}, timeout=(5, 60),
@@ -68,7 +74,7 @@ def call_model(messages, system):
             from botocore.config import Config
             client = boto3.client("bedrock-runtime", region_name=region,
                                   config=Config(connect_timeout=5, read_timeout=60, retries={"max_attempts": 0}))
-            result = client.converse(modelId=authoring_model(), messages=messages,
+            result = client.converse(modelId=model, messages=messages,
                                      system=[{"text": system}], inferenceConfig={"maxTokens": 12000})
         text = "\n".join(b.get("text", "") for b in result["output"]["message"]["content"])
         decoder = json.JSONDecoder()
@@ -94,7 +100,8 @@ def request_state(request, extra=()):
         raise ValidationError("Only a draft and message may be submitted")
     state = validate_state(request.data.get("state", {}))
     community = community_context(user)
-    community.update(state.get('original', {}).get('community_context', {}))
+    supplied = state.get("original", {}).get("community_context", {})
+    community["description"] = supplied.get("description", "")
     return state, community
 
 

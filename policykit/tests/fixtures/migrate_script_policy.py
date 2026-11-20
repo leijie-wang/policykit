@@ -136,8 +136,9 @@ from webapi.models import PolicyAuthoringState, DemoEvent
 from coding_agent.models import AgentRun
 
 new = Policy.objects.get(pk=script.pk)
-assert new.script_code == source and new.initialized and new.is_active
-assert new.handler_registry == {"message_posted": ["message"]}
+assert new.script_code == source and not new.initialized and not new.is_active
+assert new.handler_registry == {}
+assert PolicyMigrationArchive.objects.get(source_model="pre_run_policy", source_pk=new.pk).data["handler_registry"] == {"message_posted": ["message"]}
 assert list(new.action_types.values_list("codename", flat=True)) == ["slackpostmessage"]
 assert PolicyStoreEntry.objects.get(pk=store.pk).policy_id == script.pk
 assert PolicyStoreEntry.objects.get(pk=store.pk).value == 7
@@ -154,7 +155,8 @@ assert archive.data["policy"]["initialize"] == "threshold = 2"
 assert archive.data["variables"][0]["value"] == "2"
 assert archive.data["pending_proposals"][0]["id"] == old_proposal.pk
 assert Proposal.objects.get(pk=old_proposal.pk).status == "cancelled"
-assert Proposal.objects.get(pk=script_proposal.pk).status == "proposed"
+assert Proposal.objects.get(pk=script_proposal.pk).status == "cancelled"
+assert ScheduledCallback.objects.get(pk=callback.pk).cancelled_at is not None
 assert Proposal.objects.get(pk=script_proposal.pk).dispatched_at is not None
 assert Proposal.objects.get(pk=edit_proposal.pk).status == "cancelled"
 assert PolicykitChangeConstitutionPolicy.objects.get(pk=edit.pk).policy_id == legacy.pk

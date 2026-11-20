@@ -1,18 +1,24 @@
-"""Deliver community events to script policies once; callbacks drive later decisions."""
+"""Route occurrences to subscriptions. A script chooses whether to start a run."""
 import logging
-from types import SimpleNamespace
-
-from django.db.models import Q
+from django.db import transaction
 from django.utils import timezone
-
-from policyengine import script_runtime
+from policyengine import events
+from policyengine.models import (
+    Policy,
+    PolicyEvent,
+    PolicyRun,
+    EventDelivery,
+    EventSubscription,
+    GovernableAction,
+    ExecutedActionTriggerAction,
+    WebhookTriggerAction,
+)
 
 logger = logging.getLogger(__name__)
-db_logger = logging.getLogger("db")
 
 
 class PolicyEngineError(Exception):
-    """A policy cannot receive this event."""
+    pass
 
 
 class PolicyDoesNotExist(PolicyEngineError):
@@ -23,85 +29,196 @@ class PolicyIsNotActive(PolicyEngineError):
     pass
 
 
-def get_eligible_policies(action):
-    from policyengine.models import ExecutedActionTriggerAction
-
-    source = (
-        action.action if isinstance(action, ExecutedActionTriggerAction) else action
+def record_event(
+    community,
+    event_type,
+    data,
+    *,
+    platform=None,
+    actor_id="",
+    source_id="",
+    mode="observed",
+    action=None,
+    owner_policy=None,
+):
+    if owner_policy is not None and owner_policy.community_id != community.pk:
+        raise PermissionError("Feature event owner belongs to another community")
+    fields = dict(
+        owner_policy=owner_policy,
+        event_type=events.canonical_type(event_type),
+        data=data,
+        platform=platform,
+        actor_id=actor_id or "",
+        mode=mode,
+        action=action,
     )
-    event = script_runtime.action_to_event(source)
-    policies = (
-        action.community.community.get_policies()
-        .filter(
-            Q(action_types=None) | Q(action_types__codename=source.action_type),
-            kind=action.kind,
-            initialized=True,
+    if source_id:
+        row, _ = PolicyEvent.objects.get_or_create(
+            community=community, source_id=source_id, defaults=fields
         )
-        .distinct()
+        return row
+    return PolicyEvent.objects.create(community=community, **fields)
+
+
+def receive_event(
+    community,
+    event_type,
+    data,
+    *,
+    platform=None,
+    actor_id="",
+    source_id="",
+    mode="observed",
+    adapter=None,
+    owner_policy=None,
+):
+    event = record_event(
+        community,
+        event_type,
+        data,
+        platform=platform,
+        actor_id=actor_id,
+        source_id=source_id,
+        mode=mode,
+        owner_policy=owner_policy,
     )
-    ids = [
-        p.pk
-        for p in policies
-        if p.handler_registry.get(event.type) or p.handler_registry.get("*")
-    ]
-    return policies.filter(pk__in=ids).order_by("pk")
+    deliver_event(event, adapter=adapter)
+    return event
+
+
+def deliver_event(event, adapter=None, policy=None, raise_errors=False):
+    from policyengine.script_runtime import execute_policy_script
+    from policyengine.runtime_context import PolicyRuntimeContext
+
+    names = []
+    # Snapshot: a subscription created by this occurrence begins with the next one.
+    for subscription in list(events.candidates(event, policy=policy)):
+        if not events.matches(event, subscription.conditions):
+            continue
+        scope = event.data.get("scope", "platform")
+        if subscription.policy.kind != scope:
+            continue
+        delivery = None
+        try:
+            with transaction.atomic():
+                owner = Policy.objects.select_for_update().get(
+                    pk=subscription.policy_id
+                )
+                subscription.refresh_from_db()
+                if not owner.is_active or not subscription.active:
+                    continue
+                if subscription.run_id:
+                    subscription.run.refresh_from_db()
+                    if subscription.run.status != PolicyRun.ACTIVE:
+                        continue
+                delivery, created = EventDelivery.objects.get_or_create(
+                    event=event, subscription=subscription
+                )
+                if not created:
+                    continue
+                request = subscription.run.request if subscription.run_id else None
+                if event.mode == "requested" and event.action_id:
+                    from policyengine.models import ActionRequest
+
+                    request = ActionRequest.objects.filter(
+                        action_id=event.action_id
+                    ).first()
+                ctx = PolicyRuntimeContext(
+                    owner,
+                    platform=adapter,
+                    revision=subscription.revision,
+                    run=subscription.run,
+                    event=event,
+                    request=request,
+                )
+                # Commit the claim even if script state rolls back on failure.
+                try:
+                    with transaction.atomic():
+                        execute_policy_script(
+                            subscription.revision.script_code,
+                            subscription.handler,
+                            events.public_event(event),
+                            ctx,
+                        )
+                except Exception as exc:
+                    delivery.status = "error"
+                    delivery.error = f"{type(exc).__name__}: {exc}"
+                    if subscription.run_id:
+                        PolicyRun.objects.filter(pk=subscription.run_id).update(
+                            status="error", error=delivery.error
+                        )
+                    ctx.log(delivery.error, "error")
+                    if (
+                        request
+                        and request.authority_id == owner.pk
+                        and request.status == "pending"
+                    ):
+                        request.error = delivery.error
+                        request.save(update_fields=["error"])
+                else:
+                    delivery.status = "completed"
+                delivery.finished_at = timezone.now()
+                delivery.save(update_fields=["status", "error", "finished_at"])
+                names.append(subscription.handler)
+            if delivery.status == "error":
+                logger.error("Policy delivery %s: %s", delivery.pk, delivery.error)
+                if raise_errors:
+                    raise PolicyEngineError(delivery.error)
+        except PolicyEngineError:
+            raise
+    return names
 
 
 def evaluate_action(action):
-    from policyengine.models import Proposal, PolicyActionKind
+    """Compatibility entry for integrations and governed UI actions, not an evaluation loop."""
+    from policyengine.script_runtime import action_to_event
+    from policyengine.operations import request_for
 
-    policies = get_eligible_policies(action)
-    if not policies.exists():
-        if action.kind != PolicyActionKind.TRIGGER:
-            raise PolicyEngineError(f"No installed policy handles '{action}'")
-        return []
+    executed = isinstance(action, ExecutedActionTriggerAction)
+    source = action.action if executed else action
     if not action.pk:
-        action.save()
-    proposals = []
-    for policy in policies:
-        proposal = Proposal.objects.create(
-            policy=policy, action=action, status=Proposal.PROPOSED
-        )
-        try:
-            evaluate_proposal(proposal)
-        except Exception:
-            # Preserve errors for inspection; one bad script does not stop other policies.
-            logger.exception(
-                "Policy %s could not handle action %s", policy.pk, action.pk
-            )
-        proposals.append(proposal)
-    if action.kind == PolicyActionKind.TRIGGER:
-        return proposals
-    return next((p for p in proposals if p.status == Proposal.PASSED), proposals[0])
+        if isinstance(action, GovernableAction):
+            action.save(evaluate_action=False)
+        else:
+            action.save()
+    observed = isinstance(source, WebhookTriggerAction) or getattr(
+        source, "community_origin", False
+    )
+    mode = "executed" if executed else "observed" if observed else "requested"
+    request = request_for(source) if mode == "requested" else None
+    data = action_to_event(source)
+    data.data["scope"] = "constitution" if source.kind == "constitution" else "platform"
+    event = record_event(
+        source.community.community,
+        data.type,
+        data.data,
+        platform=source.community,
+        actor_id=data.actor_id,
+        source_id=f"action:{action.pk}:{mode}",
+        mode=mode,
+        action=source,
+    )
+    deliver_event(event)
+    if request:
+        request.refresh_from_db()
+        return request
+    return event
+
+
+def get_eligible_policies(action):
+    from policyengine.script_runtime import action_to_event
+
+    wrapped = action_to_event(action)
+    return Policy.objects.filter(
+        community=action.community.community,
+        is_active=True,
+        initialized=True,
+        subscriptions__active=True,
+        subscriptions__event_type__in=[events.canonical_type(wrapped.type), "*"],
+    ).distinct()
 
 
 def evaluate_proposal(proposal):
-    """Claim and deliver the original event at most once, including concurrent calls."""
-    from policyengine.models import Proposal
-
-    if not proposal.policy:
-        raise PolicyDoesNotExist("The policy has been removed")
-    if not proposal.policy.is_active or not proposal.policy.initialized:
-        raise PolicyIsNotActive("The policy is inactive or has not been installed")
-    if not Proposal.objects.filter(
-        pk=proposal.pk, dispatched_at__isnull=True, status=Proposal.PROPOSED
-    ).update(dispatched_at=timezone.now()):
-        proposal.refresh_from_db()
-        return False
-    log = logging.LoggerAdapter(
-        db_logger, {"community": proposal.policy.community, "proposal": proposal}
+    raise PolicyEngineError(
+        "Historical proposals cannot be resumed. Install a script and start a new run."
     )
-    try:
-        script_runtime.dispatch_event(
-            proposal.policy,
-            script_runtime.action_to_event(proposal.action),
-            proposal=proposal,
-            evaluation_context=SimpleNamespace(logger=log),
-        )
-    except Exception as exc:
-        proposal.status = Proposal.ERROR
-        proposal.evaluation_error = f"{type(exc).__name__}: {exc}"
-        proposal.save(update_fields=["status", "evaluation_error"])
-        log.error(proposal.evaluation_error)
-        raise
-    return True

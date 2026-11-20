@@ -16,7 +16,6 @@ from metagov.core.models import GovernanceProcess
 from polymorphic.models import PolymorphicManager, PolymorphicModel
 
 import policyengine.utils as Utils
-from policyengine import engine
 from policyengine.metagov_app import metagov
 
 logger = logging.getLogger(__name__)
@@ -61,12 +60,6 @@ class Community(models.Model):
         Returns a QuerySet of all constitution policies in the community.
         """
         return Policy.constitution_policies.filter(community=self, is_active=is_active).order_by('-modified_at')
-
-    def get_trigger_policies(self, is_active=True):
-        """
-        Returns a QuerySet of all trigger policies in the community.
-        """
-        return Policy.objects.filter(community=self, kind=Policy.TRIGGER, is_active=is_active).order_by('-modified_at')
 
     def get_documents(self, is_active=True):
         """
@@ -492,8 +485,7 @@ class LogAPICall(models.Model):
         return community.make_call(call, values=values, action=action, method=method)
 
 class Proposal(models.Model):
-    """The Proposal model represents the evaluation of a particular policy for a particular action.
-    All data relevant to the evaluation, such as vote counts, is stored in this model."""
+    """Historical evaluation records. New executions use PolicyRun and ActionRequest."""
 
     PROPOSED = 'proposed'
     FAILED = 'failed'
@@ -806,13 +798,8 @@ class GovernableAction(BaseAction, PolymorphicModel):
             else:
                 super(GovernableAction, self).save(*args, **kwargs)
 
-                # logger.debug("GovernableAction::evaluating action")
-                proposal = engine.evaluate_action(self)
-                # logger.debug("GovernableAction::evaluating action -> status: %s", proposal.status)
-                if proposal and proposal.status == Proposal.PASSED:
-                    # Evaluate a trigger for the acion being executed
-                    # logger.debug("GovernableAction::evaluating action -> evaluating trigger")
-                    ExecutedActionTriggerAction.from_action(self).evaluate()
+                from policyengine import engine
+                engine.evaluate_action(self)
 
         super(GovernableAction, self).save(*args, **kwargs)
 
@@ -846,6 +833,7 @@ class TriggerAction(BaseAction, PolymorphicModel):
         abstract = True
 
     def evaluate(self):
+        from policyengine import engine
         return engine.evaluate_action(self)
 
 class ExecutedActionTriggerAction(TriggerAction):
@@ -893,15 +881,13 @@ class Policy(models.Model):
 
     PLATFORM = 'platform'
     CONSTITUTION = 'constitution'
-    TRIGGER = 'trigger'
     POLICY_KIND = [
         (PLATFORM, 'platform'),
-        (CONSTITUTION, 'constitution'),
-        (TRIGGER, 'trigger')
+        (CONSTITUTION, 'constitution')
     ]
 
     kind = models.CharField(choices=POLICY_KIND, max_length=30)
-    """Kind of policy (platform, constitution, or trigger)."""
+    """Governance scope: platform or constitution. Event triggering is a subscription concern."""
 
     community = models.ForeignKey(Community, models.CASCADE, null=True)
     """The community which the policy belongs to."""
@@ -936,6 +922,11 @@ class Policy(models.Model):
     writes) happen once at install and not on every incoming action."""
 
 
+    configuration = models.JSONField(default=dict, blank=True)
+    from policyengine.runtime_models import default_capabilities
+    capabilities = models.JSONField(default=default_capabilities)
+    active_revision = models.ForeignKey("PolicyRevision", models.SET_NULL, null=True, blank=True, related_name="+")
+
     # Managers
     objects = models.Manager()
     platform_policies = PlatformPolicyManager()
@@ -957,28 +948,23 @@ class PolicyMigrationArchive(models.Model):
         unique_together = ('source_model', 'source_pk')
 
 
-class PolicyStoreEntry(models.Model):
-    """
-    Durable key-value store backing ctx.store for a script policy.
-
-    One row per (policy, key) so a write touches exactly one row: the older
-    DataStore approach (used for Proposal.data) serialises the whole store to
-    one JSON blob, so two concurrent writes to different keys lose one of
-    them. Scope is the policy -- NOT the Proposal -- because a script needs
-    state to survive across separate triggering actions (each of which gets
-    its own Proposal and therefore its own DataStore).
-    """
-
+class StateEntry(models.Model):
+    """One scoped JSON value, shared storage mechanism for policy and run state."""
+    run = models.ForeignKey("PolicyRun", models.CASCADE, null=True, related_name="state_entries")
+    namespace = models.CharField(max_length=100, default="script")
     policy = models.ForeignKey('Policy', models.CASCADE, related_name='store_entries')
     key = models.CharField(max_length=255)
     value = models.JSONField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        unique_together = ('policy', 'key')
+        constraints = [
+            models.UniqueConstraint(fields=["policy", "namespace", "key"], condition=models.Q(run__isnull=True), name="unique_policy_state_key"),
+            models.UniqueConstraint(fields=["policy", "run", "namespace", "key"], condition=models.Q(run__isnull=False), name="unique_run_state_key"),
+        ]
 
     def __str__(self):
-        return f"PolicyStoreEntry({self.policy_id}, {self.key})"
+        return f"StateEntry({self.policy_id}, {self.run_id}, {self.key})"
 
 
 class ScheduledCallback(models.Model):
@@ -992,6 +978,10 @@ class ScheduledCallback(models.Model):
     """
 
     policy = models.ForeignKey('Policy', models.CASCADE, related_name='scheduled_callbacks')
+    revision = models.ForeignKey("PolicyRevision", models.PROTECT, null=True)
+    run = models.ForeignKey("PolicyRun", models.CASCADE, null=True, related_name="callbacks")
+    request = models.ForeignKey("ActionRequest", models.SET_NULL, null=True)
+    cancelled_at = models.DateTimeField(null=True)
     proposal = models.ForeignKey('Proposal', models.SET_NULL, null=True, blank=True)
     run_at = models.DateTimeField()
     function_name = models.CharField(max_length=255)
@@ -1123,3 +1113,8 @@ def post_delete_community_platform(sender, instance, **kwargs):
         return
 
     plugin.delete()
+
+# Keep historical records/imports readable while routing new execution through runs.
+from policyengine.runtime_models import (PolicyRevision, PolicyEvent, PolicyRun, EventSubscription,
+    EventDelivery, ActionRequest, ActionAuthority, Vote, Ballot)
+PolicyStoreEntry = StateEntry

@@ -15,6 +15,10 @@ def metagov_event_receiver(sender, instance, event_type, data, initiator, **kwar
     if not issubclass(sender, Plugin):
         return
 
+    from policyengine.integration_registry import has_adapter
+    if has_adapter(instance.name):
+        return  # The integration owns normalization and delivery, including its features.
+
     if initiator.get("is_metagov_bot"):
         return
 
@@ -32,5 +36,6 @@ def metagov_event_receiver(sender, instance, event_type, data, initiator, **kwar
         # If not, use constitution community as linked CommunityPlatform (even though its not a constitutional event...)
         community_platform = community.constitution_community
 
-    trigger = WebhookTriggerAction(event_type=prefixed_event_type, data=data, community=community_platform)
-    trigger.evaluate()
+    from policyengine.engine import receive_event
+    receive_event(community, prefixed_event_type, {**data, "scope": "platform"},
+                  platform=community_platform, actor_id=initiator.get("user_id", ""))

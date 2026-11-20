@@ -120,8 +120,7 @@ def disable_integration(request, integration):
 @login_required
 def policy_action_remove(request):
     from constitution.models import (PolicykitRemoveConstitutionPolicy,
-                                     PolicykitRemovePlatformPolicy,
-                                     PolicykitRemoveTriggerPolicy)
+                                     PolicykitRemovePlatformPolicy)
 
     from policyengine.models import Policy
 
@@ -138,8 +137,6 @@ def policy_action_remove(request):
         action = PolicykitRemoveConstitutionPolicy()
     elif policy.kind == Policy.PLATFORM:
         action = PolicykitRemovePlatformPolicy()
-    elif policy.kind == Policy.TRIGGER:
-        action = PolicykitRemoveTriggerPolicy()
     else:
         return HttpResponseBadRequest()
 
@@ -153,8 +150,7 @@ def policy_action_remove(request):
 @login_required
 def policy_action_recover(request):
     from constitution.models import (PolicykitRecoverConstitutionPolicy,
-                                     PolicykitRecoverPlatformPolicy,
-                                     PolicykitRecoverTriggerPolicy)
+                                     PolicykitRecoverPlatformPolicy)
 
     from policyengine.models import Policy
 
@@ -171,8 +167,6 @@ def policy_action_recover(request):
         action = PolicykitRecoverConstitutionPolicy()
     elif policy.kind == Policy.PLATFORM:
         action = PolicykitRecoverPlatformPolicy()
-    elif policy.kind == Policy.TRIGGER:
-        action = PolicykitRecoverTriggerPolicy()
     else:
         return HttpResponseBadRequest(f"Unrecognized policy kind: {policy.kind}")
 

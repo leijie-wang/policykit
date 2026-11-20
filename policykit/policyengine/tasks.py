@@ -13,7 +13,9 @@ def clean_up_logs():
     from policykit.settings import DB_MAX_LOGS_TO_KEEP
 
     expired_logs = EvaluationLog.objects.filter(
-        pk__in=EvaluationLog.objects.all().order_by("-create_datetime").values_list("pk")[DB_MAX_LOGS_TO_KEEP:]
+        pk__in=EvaluationLog.objects.all()
+        .order_by("-create_datetime")
+        .values_list("pk")[DB_MAX_LOGS_TO_KEEP:]
     )
 
     if expired_logs.exists():
@@ -23,38 +25,46 @@ def clean_up_logs():
 
 @shared_task
 def fire_due_scheduled_callbacks(now=None, platform=None):
-    """Claim due callbacks once. Inactive policies pause their scheduled work."""
+    """Timers are claimed once; paused/ended runs cannot execute scheduled work."""
     from django.utils import timezone
-
+    from django.db import transaction
+    from django.db.models import Q
     from policyengine import script_runtime
-    from policyengine.models import ScheduledCallback
+    from policyengine.models import ScheduledCallback, Policy
 
     now = now or timezone.now()
     fired, failed = 0, 0
-
-    due_ids = list(
-        ScheduledCallback.objects.filter(fired_at__isnull=True, run_at__lte=now, policy__is_active=True, policy__initialized=True)
-        .order_by("run_at")
+    ids = list(
+        ScheduledCallback.objects.filter(
+            fired_at__isnull=True,
+            cancelled_at__isnull=True,
+            revision__isnull=False,
+            run_at__lte=now,
+            policy__is_active=True,
+            policy__initialized=True,
+        )
+        .filter(Q(run__isnull=True) | Q(run__status="active"))
+        .order_by("run_at", "pk")
         .values_list("pk", flat=True)
     )
-
-    for pk in due_ids:
-        claimed = ScheduledCallback.objects.filter(pk=pk, fired_at__isnull=True).update(
-            fired_at=timezone.now()
-        )
-        if not claimed:
-            # Another poller run got there first.
-            continue
-
-        row = ScheduledCallback.objects.get(pk=pk)
-        try:
-            script_runtime.run_scheduled_callback(row, platform=platform)
-            fired += 1
-        except Exception as e:
-            failed += 1
-            logger.error(f"Scheduled callback {row.pk} ({row.function_name}) failed: {repr(e)}")
-            ScheduledCallback.objects.filter(pk=pk).update(error=f"{type(e).__name__}: {e}")
-
-    if fired or failed:
-        logger.debug(f"fire_due_scheduled_callbacks: {fired} fired, {failed} failed")
+    for pk in ids:
+        with transaction.atomic():
+            row = ScheduledCallback.objects.select_related(
+                "policy", "revision", "run", "request"
+            ).get(pk=pk)
+            Policy.objects.select_for_update().get(pk=row.policy_id)
+            row.refresh_from_db()
+            if row.fired_at or row.cancelled_at or not row.policy.is_active:
+                continue
+            if row.run_id and row.run.status != "active":
+                continue
+            row.fired_at = timezone.now()
+            row.save(update_fields=["fired_at"])
+            try:
+                script_runtime.run_scheduled_callback(row, platform=platform)
+                fired += 1
+            except Exception as exc:
+                failed += 1
+                row.error = f"{type(exc).__name__}: {exc}"
+                row.save(update_fields=["error"])
     return {"fired": fired, "failed": failed}

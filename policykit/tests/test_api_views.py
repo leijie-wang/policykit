@@ -1,3 +1,4 @@
+from tests.utils import installed_decision_policy
 from rest_framework.test import APITestCase
 
 import tests.utils as TestUtils
@@ -13,7 +14,7 @@ class MembersAPITestCase(APITestCase):
         cls.constitution_community = cls.community.constitution_community
 
         # immediately pass all actions so we can assert their results immediately
-        Policy.objects.create(
+        installed_decision_policy(
             **TestUtils.ALL_ACTIONS_PASS,
             kind=Policy.CONSTITUTION,
             community=cls.community,
@@ -166,11 +167,11 @@ class DashboardAPITestCase(APITestCase):
         self.assertEqual(body['roles'][0]['number_of_members'], 1)
         self.assertEqual(len(body['platform_policies']), 0)
         self.assertEqual(len(body['constitution_policies']), 0)
-        self.assertEqual(len((body['pending_proposals'] + body['completed_proposals'])), 0)
+        self.assertEqual(len(body['action_requests']), 0)
         self.assertEqual(len(body['community_docs']), 0)
 
     def test_get_dashboard_renders_platform_policy(self):
-        policy = Policy.objects.create(
+        policy = installed_decision_policy(
             **TestUtils.ALL_ACTIONS_PASS,
             kind=Policy.PLATFORM,
             community=self.community,
@@ -189,7 +190,7 @@ class DashboardAPITestCase(APITestCase):
         self.assertEquals(body['platform_policies'][0]['description'], None)
 
     def test_get_dashboard_renders_constitution_policy(self):
-        policy = Policy.objects.create(
+        policy = installed_decision_policy(
             **TestUtils.ALL_ACTIONS_PASS,
             kind=Policy.CONSTITUTION,
             community=self.community,
@@ -209,7 +210,7 @@ class DashboardAPITestCase(APITestCase):
 
     def test_get_dashboard_renders_passed_proposal_and_updates_member_count_of_role(self):
         self.client.force_login(user=self.user, backend="integrations.slack.auth_backends.SlackBackend")
-        policy = Policy.objects.create(
+        policy = installed_decision_policy(
             **TestUtils.ALL_ACTIONS_PASS,
             kind=Policy.CONSTITUTION,
             community=self.community,
@@ -220,16 +221,14 @@ class DashboardAPITestCase(APITestCase):
         self.assertEqual(response.status_code, 200)
         body = response.data
         
-        self.assertEqual(len((body['pending_proposals'] + body['completed_proposals'])), 1)
-        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['status'], 'passed')
-        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['is_vote_closed'], True)
-        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['action']['action_type'], 'policykitadduserrole')
+        self.assertEqual(len(body['action_requests']), 1)
+        self.assertEqual(body['action_requests'][0]['status'], 'approved')
 
         self.assertEqual(body['roles'][0]['number_of_members'], 2)
 
     def test_get_dashboard_renders_proposed_proposal(self):
         self.client.force_login(user=self.user, backend="integrations.slack.auth_backends.SlackBackend")
-        policy = Policy.objects.create(
+        policy = installed_decision_policy(
             **TestUtils.ALL_ACTIONS_PROPOSED,
             kind=Policy.CONSTITUTION,
             community=self.community,
@@ -240,14 +239,12 @@ class DashboardAPITestCase(APITestCase):
         self.assertEqual(response.status_code, 200)
         body = response.data
         
-        self.assertEqual(len((body['pending_proposals'] + body['completed_proposals'])), 1)
-        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['status'], 'proposed')
-        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['is_vote_closed'], False)
-        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['action']['action_type'], 'policykitadduserrole')
+        self.assertEqual(len(body['action_requests']), 1)
+        self.assertEqual(body['action_requests'][0]['status'], 'pending')
 
     def test_get_dashboard_renders_failed_proposal(self):
         self.client.force_login(user=self.user, backend="integrations.slack.auth_backends.SlackBackend")
-        policy = Policy.objects.create(
+        policy = installed_decision_policy(
             **TestUtils.ALL_ACTIONS_FAIL,
             kind=Policy.CONSTITUTION,
             community=self.community,
@@ -258,10 +255,8 @@ class DashboardAPITestCase(APITestCase):
         self.assertEqual(response.status_code, 200)
         body = response.data
         
-        self.assertEqual(len((body['pending_proposals'] + body['completed_proposals'])), 1)
-        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['status'], 'failed')
-        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['is_vote_closed'], True)
-        self.assertEqual((body['pending_proposals'] + body['completed_proposals'])[0]['action']['action_type'], 'policykitadduserrole')
+        self.assertEqual(len(body['action_requests']), 1)
+        self.assertEqual(body['action_requests'][0]['status'], 'rejected')
 
     def test_get_dashboard_renders_community_doc(self):
         self.client.force_login(user=self.user, backend="integrations.slack.auth_backends.SlackBackend")

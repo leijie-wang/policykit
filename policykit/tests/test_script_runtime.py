@@ -242,9 +242,12 @@ class ProposalFlowTests(ScriptRuntimeTestCase):
         self.assertEqual(len(self.platform.posts_to("C_ANN")), 1)
 
     def test_failing_callback_is_marked_fired_and_records_the_error(self):
-        row = self.install_and_propose()
-        self.policy.script_code = "def setup(ctx):\n    pass\n"
+        self.policy.script_code += '\ndef broken(ctx):\n    raise ValueError("callback failed")\n'
         self.policy.save()
+        row = self.install_and_propose()
+        row.function_name = "broken"
+        row.args = []
+        row.save()
 
         result = fire_due_scheduled_callbacks(
             now=row.run_at + datetime.timedelta(minutes=1), platform=self.platform
@@ -253,7 +256,7 @@ class ProposalFlowTests(ScriptRuntimeTestCase):
         self.assertEqual(result, {"fired": 0, "failed": 1})
         row.refresh_from_db()
         self.assertIsNotNone(row.fired_at)
-        self.assertIn("evaluate_proposal_vote", row.error)
+        self.assertIn("callback failed", row.error)
 
 
 class ScheduleContractTests(ScriptRuntimeTestCase):
@@ -361,13 +364,14 @@ class ActionBridgeTests(ScriptRuntimeTestCase):
     )
 
     def ctx(self):
+        self.policy.capabilities += ["action:" + name for name in self.SLACK_ACTIONS | {"slackbanuser"}]
         return script_runtime.PolicyRuntimeContext(self.policy, platform=self.platform)
 
     def test_script_runs_a_legacy_action(self):
         from integrations.slack.models import SlackPinMessage
 
         policy = Policy.objects.create(
-            kind="platform", name="pin it", community=self.community, script_code=self.PIN_SCRIPT
+            kind="platform", name="pin it", community=self.community, script_code=self.PIN_SCRIPT, capabilities=__import__("policyengine.capabilities", fromlist=["requested_capabilities"]).requested_capabilities(self.PIN_SCRIPT)
         )
         script_runtime.install_script_policy(policy, platform=self.platform)
         script_runtime.dispatch_event(policy, self.proposal_event(), platform=self.platform)
@@ -549,3 +553,11 @@ class PolicyStoreConcurrencyTests(TransactionTestCase):
         script_runtime.PolicyStore(other).set("k", "theirs")
         self.assertEqual(script_runtime.PolicyStore(self.policy).get("k"), "mine")
         self.assertEqual(script_runtime.PolicyStore(other).get("k"), "theirs")
+
+
+    def test_concurrent_increments_do_not_lose_updates(self):
+        def increment():
+            for _ in range(10):
+                script_runtime.PolicyStore(self.policy).increment("total")
+        self.run_concurrently([increment] * 8)
+        self.assertEqual(script_runtime.PolicyStore(self.policy).get("total"), 80)

@@ -36,9 +36,15 @@ class Command(BaseCommand):
         constitution, created = Policy.objects.get_or_create(
             community=community, kind="constitution", name="Local community changes",
             defaults={"description": "Allow proposed community changes in this local demo.",
-                      "script_code": 'def setup(ctx):\n    ctx.on("*", decide)\n\ndef decide(event, ctx):\n    ctx.approve()\n'},
+                      "script_code": 'def setup(ctx):\n    ctx.on("*", decide, where={"mode": "requested"})\n\ndef decide(event, ctx):\n    ctx.approve()\n'},
         )
         if created or not constitution.initialized:
+            from policyengine.runtime_models import default_capabilities
+            from policyengine.models import ActionAuthority
+            constitution.capabilities = default_capabilities() + ["governance.decide"]
+            constitution.is_active = True
+            constitution.save()
+            ActionAuthority.objects.update_or_create(community=community, action_type="constitution.*", defaults={"policy": constitution})
             install_script_policy(constitution, platform=LocalDemoAdapter())
         CommunityDoc.objects.get_or_create(
             community=community, name="Welcome to the playground",
@@ -47,9 +53,12 @@ class Command(BaseCommand):
         for sample in SAMPLE_POLICIES:
             policy, created = Policy.objects.get_or_create(
                 community=community, name=sample["name"],
-                defaults={**sample, "kind": "trigger"},
+                defaults={**sample, "kind": "platform"},
             )
             if created or not policy.initialized:
+                policy.script_code = sample["script_code"]
+                policy.is_active = True
+                policy.save()
                 install_script_policy(policy, platform=LocalDemoAdapter())
                 action_type, _ = ActionType.objects.get_or_create(codename="webhooktriggeraction")
                 policy.action_types.add(action_type)

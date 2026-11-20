@@ -9,6 +9,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 WORKDIR /build
 COPY requirements-local.txt ./
 COPY policykit/coding_agent/requirements.txt policykit/coding_agent/requirements.txt
+COPY vendor/metagov/ vendor/metagov/
 RUN pip install --no-cache-dir -r requirements-local.txt
 
 FROM python:3.11-slim
@@ -25,6 +26,7 @@ RUN groupadd --gid 10001 policykit \
 COPY --from=dependencies /opt/venv /opt/venv
 WORKDIR /app/policykit
 COPY policykit/ ./
+COPY vendor/metagov/ /app/vendor/metagov/
 COPY docker/start-backend.sh /usr/local/bin/start-backend
 RUN chmod +x /usr/local/bin/start-backend
 USER policykit

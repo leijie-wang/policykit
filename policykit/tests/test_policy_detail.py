@@ -1,6 +1,7 @@
+from tests.utils import installed_decision_policy
 from django.test import TestCase
 
-from policyengine.models import Policy, Proposal
+from policyengine.models import Policy, Proposal, ActionRequest
 from tests.utils import ALL_ACTIONS_PASS, create_slack_community_and_user
 
 
@@ -11,19 +12,23 @@ class PolicyDetailTests(TestCase):
         self.client.force_login(self.user, backend="integrations.slack.auth_backends.SlackBackend")
 
     def test_policy_is_readable_without_creating_authoring_data(self):
-        policy = Policy.objects.create(
+        policy = installed_decision_policy(
             community=self.community, kind=Policy.PLATFORM, **ALL_ACTIONS_PASS
         )
+        from policyengine.state import StateStore
+        StateStore(policy).set("private_report", "confidential case text")
         response = self.client.get(f"/api/app/policies/{policy.pk}")
+        self.assertNotIn("store", response.json())
+        self.assertNotContains(response, "confidential case text")
         self.assertContains(response, "ctx.approve()")
-        self.assertEqual(response.json()["runtime"], "policykit-script-v1")
+        self.assertEqual(response.json()["runtime"], "policykit-script-v2")
         self.assertEqual(Proposal.objects.count(), 0)
         self.assertEqual(Policy.objects.count(), 1)
 
     def test_generated_code_is_returned_as_json_and_not_executed(self):
         code = 'raise RuntimeError("<script>alert(1)</script>")'
         policy = Policy.objects.create(
-            community=self.community, kind=Policy.TRIGGER, name="Script policy",
+            community=self.community, kind=Policy.PLATFORM, name="Script policy",
             script_code=code, is_active=False,
         )
         response = self.client.get(f"/api/app/policies/{policy.pk}")
@@ -35,7 +40,7 @@ class PolicyDetailTests(TestCase):
 
     def test_detail_requires_login_and_community_membership(self):
         other_platform, _ = create_slack_community_and_user(team_id="OTHER", username="other")
-        policy = Policy.objects.create(
+        policy = installed_decision_policy(
             community=other_platform.community, kind=Policy.PLATFORM, **ALL_ACTIONS_PASS
         )
         self.assertEqual(self.client.get(f"/api/app/policies/{policy.pk}").status_code, 404)
@@ -59,7 +64,7 @@ class PolicyDetailTests(TestCase):
                 self.assertEqual(self.client.get(path).status_code, 404)
 
     def test_removal_and_recovery_still_follow_constitution_policy(self):
-        Policy.objects.create(community=self.community, kind=Policy.CONSTITUTION, **ALL_ACTIONS_PASS)
+        installed_decision_policy(community=self.community, kind=Policy.CONSTITUTION, **ALL_ACTIONS_PASS)
         for model in (Policy,):
             with self.subTest(model=model.__name__):
                 policy = model.objects.create(community=self.community, kind=Policy.PLATFORM, name="Target", initialized=True, script_code="def setup(ctx): pass")
@@ -71,4 +76,4 @@ class PolicyDetailTests(TestCase):
                     self.assertEqual(response.status_code, 201)
                     policy.refresh_from_db()
                     self.assertEqual(policy.is_active, active)
-        self.assertEqual(Proposal.objects.filter(status=Proposal.PASSED).count(), 2)
+        self.assertEqual(ActionRequest.objects.filter(status="approved").count(), 2)

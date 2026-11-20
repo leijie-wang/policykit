@@ -20,7 +20,7 @@ djangorestframework
 ipython
 jsonpickle
 jsonschema
--e git+https://github.com/metagov/gateway.git@master#egg=metagov&subdirectory=metagov
+../vendor/metagov
 mypy-extensions
 pathspec
 psycopg2-binary

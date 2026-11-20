@@ -28,6 +28,19 @@ class ConstitutionCommunity(CommunityPlatform):
 class ConstitutionAction(GovernableAction):
     kind = PolicyActionKind.CONSTITUTION
 
+    def script_event_data(self):
+        """Reviewable request fields without exposing ORM objects or gateway secrets."""
+        fields = {field.name for field in self._meta.concrete_fields}
+        data = {name: getattr(self, name) for name in ("name", "description", "text", "script_code") if name in fields}
+        for name in ("role", "policy", "doc"):
+            if hasattr(self, name + "_id"):
+                data[name + "_id"] = getattr(self, name + "_id")
+        if self.pk and hasattr(self, "permissions"):
+            data["permissions"] = [f"{p.content_type.app_label}.{p.codename}" for p in self.permissions.select_related("content_type")]
+        if self.pk and hasattr(self, "users"):
+            data["users"] = list(self.users.values_list("username", flat=True))
+        return data
+
     class Meta:
         abstract = True
 
@@ -300,6 +313,8 @@ class PolicyEditorAction(ConstitutionAction):
             policy.name = self.name
             policy.description = self.description
             policy.script_code = self.script_code
+            from policyengine.capabilities import requested_capabilities
+            policy.capabilities = requested_capabilities(self.script_code)
             policy.initialized = False
             policy.handler_registry = {}
             policy.save()
@@ -339,7 +354,7 @@ class PolicykitAddTriggerPolicy(PolicyEditorAction):
 
     def execute(self):
         logger.debug("adding trigger policy....")
-        policy = Policy(kind=Policy.TRIGGER)
+        raise ValueError("Trigger policy actions are historical; create a platform policy with subscriptions")
         self.save_to_policy(policy)
 
     class Meta:
@@ -383,7 +398,7 @@ class PolicykitChangeTriggerPolicy(PolicyEditorAction):
         return "Change Trigger Policy: " + self.name
 
     def execute(self):
-        assert self.policy.kind == Policy.TRIGGER, "Expected trigger policy"
+        raise ValueError("Trigger policy actions are historical; use platform policy actions")
         self.save_to_policy(self.policy)
 
     class Meta:
@@ -435,7 +450,7 @@ class PolicykitRemoveTriggerPolicy(ConstitutionAction):
         return "Remove Trigger Policy: [ERROR: trigger policy not found]"
 
     def execute(self):
-        assert self.policy.kind == Policy.TRIGGER, "Expected trigger policy"
+        raise ValueError("Trigger policy actions are historical; use platform policy actions")
         self.policy.is_active = False
         self.policy.save()
 
@@ -494,7 +509,7 @@ class PolicykitRecoverTriggerPolicy(ConstitutionAction):
         return "Recover Trigger Policy: [ERROR: trigger policy not found]"
 
     def execute(self):
-        assert self.policy.kind == Policy.TRIGGER, "Expected trigger policy"
+        raise ValueError("Trigger policy actions are historical; use platform policy actions")
         if not self.policy.initialized or not self.policy.script_code.strip():
             raise ValueError('Install a complete script before recovering this policy.')
         self.policy.is_active = True

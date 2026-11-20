@@ -15,9 +15,19 @@ class AgentRun(models.Model):
     result = models.JSONField(default=dict)
     script_code = models.TextField(blank=True, default="")
     scenarios = models.JSONField(default=list)
+    configuration = models.JSONField(default=dict)
     started_at = models.DateTimeField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    policy_name = models.CharField(max_length=100, blank=True, default="")
+    policy_kind = models.CharField(max_length=30, default="platform")
+    community_context = models.JSONField(default=dict)
+    authoring_state = models.JSONField(null=True, blank=True)
+    installed_policy = models.ForeignKey(
+        "policyengine.Policy", on_delete=models.SET_NULL, null=True, blank=True
+    )
+    installed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         # Preserve the existing table and run history when moving Django apps.

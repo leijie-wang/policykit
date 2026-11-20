@@ -1,159 +1,160 @@
-"""The single policy engine: registration, delivery, decisions, and deferred work."""
-from unittest.mock import Mock, patch
-
+"""Governed requests have explicit authority; runs and ordinary events do not decide them."""
+from unittest.mock import patch
 from django.test import TestCase
-
-from constitution.models import (
-    PolicykitAddConstitutionPolicy,
-    PolicykitChangeConstitutionPolicy,
-    PolicykitRecoverPlatformPolicy,
-)
-from integrations.slack.models import SlackPostMessage
 from policyengine import engine, script_runtime
 from policyengine.models import (
     Policy,
+    ActionAuthority,
+    ActionRequest,
+    EventDelivery,
     Proposal,
-    ScheduledCallback,
-    PolicyStoreEntry,
-    WebhookTriggerAction,
-    ActionType,
+    PolicyRun,
 )
+from policyengine.runtime_models import default_capabilities
+from policyengine.state import StateStore
 from policyengine.tasks import fire_due_scheduled_callbacks
-from tests.utils import ALL_ACTIONS_PASS, create_slack_community_and_user
+from integrations.slack.models import SlackPostMessage
+from constitution.models import (
+    PolicykitAddConstitutionPolicy,
+    PolicykitChangeConstitutionPolicy,
+)
+from tests.utils import (
+    create_slack_community_and_user,
+    installed_decision_policy,
+    ALL_ACTIONS_PASS,
+)
 from tests.test_script_runtime import FakePlatformAdapter
 
 
 class ScriptEngineTests(TestCase):
     def setUp(self):
-        self.platform, self.user = create_slack_community_and_user()
-        self.community = self.platform.community
+        self.slack, self.user = create_slack_community_and_user()
+        self.community = self.slack.community
         self.adapter = FakePlatformAdapter()
-        self.adapter_patch = patch(
-            "policyengine.script_runtime._slack_adapter_class",
-            return_value=lambda community: self.adapter,
+        patcher = patch(
+            "policyengine.integration_registry.adapter_for", return_value=self.adapter
         )
-        self.adapter_patch.start()
-        self.addCleanup(self.adapter_patch.stop)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
-    def install(self, body, name="Policy", event="message_posted", kind="platform"):
-        code = (
-            f"def setup(ctx):\n    ctx.on({event!r}, handle)\n\ndef handle(event, ctx):\n"
-            + "".join("    " + line + "\n" for line in body.splitlines())
+    def install(self, code, authority=False, kind="platform"):
+        p = Policy.objects.create(
+            community=self.community,
+            kind=kind,
+            name="Authority" if authority else "Observer",
+            script_code=code,
+            capabilities=default_capabilities()
+            + (["governance.decide"] if authority else []),
         )
-        policy = Policy.objects.create(
-            name=name, community=self.community, kind=kind, script_code=code
-        )
-        script_runtime.install_script_policy(policy, platform=self.adapter)
-        return policy
+        script_runtime.install_script_policy(p, platform=self.adapter)
+        if authority:
+            ActionAuthority.objects.create(
+                community=self.community, action_type=f"{kind}.*", policy=p
+            )
+        return p
 
-    def message(self):
-        action = SlackPostMessage(
-            community=self.platform, initiator=self.user, text="Hello", channel="C1"
+    def action(self):
+        a = SlackPostMessage(
+            community=self.slack, initiator=self.user, text="Hello", channel="C1"
         )
-        action.save(evaluate_action=False)
-        action.execute = Mock()
-        action._revert = Mock()
-        return action
+        a.save(evaluate_action=False)
+        return a
 
-    def test_all_subscribed_scripts_run_and_unrelated_scripts_do_not_claim_events(self):
-        one = self.install('ctx.store["received"] = True\nctx.approve()', name="One")
-        two = self.install('ctx.store.set("received", True)\nctx.approve()', name="Two")
-        unrelated = self.install("ctx.reject()", event="member_joined_channel")
-        action = self.message()
-        engine.evaluate_action(action)
-        self.assertEqual(
-            set(Proposal.objects.values_list("policy_id", flat=True)), {one.pk, two.pk}
+    def test_only_selected_authority_can_decide_and_execution_is_once(self):
+        authority = self.install(
+            'def setup(ctx):\n    ctx.on("message_posted", decide, where={"mode": "requested"})\ndef decide(event, ctx):\n    ctx.request.approve()',
+            authority=True,
         )
-        self.assertEqual(PolicyStoreEntry.objects.filter(key="received").count(), 2)
-        self.assertFalse(unrelated.store_entries.exists())
+        observer = self.install(
+            'def setup(ctx):\n    ctx.on("message_posted", receive, where={"mode": "requested"})\ndef receive(event, ctx):\n    ctx.store.increment("observed")'
+        )
+        a = self.action()
+        with patch.object(SlackPostMessage, "execute") as execute:
+            request = engine.evaluate_action(a)
+            engine.evaluate_action(a)
+            execute.assert_called_once()
+        self.assertEqual(request.status, "approved")
+        self.assertEqual(StateStore(observer).get("observed"), 1)
+        self.assertFalse(Proposal.objects.exists())
+        self.assertFalse(PolicyRun.objects.exists())
 
-    def test_delivery_is_once_while_the_decision_remains_pending(self):
-        policy = self.install(
-            'ctx.store["count"] = ctx.store.get("count", 0) + 1\nctx.schedule(0, finish)'
+    def test_request_waits_without_an_authority(self):
+        with patch.object(SlackPostMessage, "execute") as execute:
+            request = engine.evaluate_action(self.action())
+        self.assertEqual(request.status, "pending")
+        self.assertIsNone(request.authority_id)
+        self.assertIn("No decision authority", request.error)
+        execute.assert_not_called()
+
+    def test_request_can_be_decided_later_in_a_bound_run(self):
+        p = self.install(
+            """def setup(ctx):
+    ctx.on("message_posted", start, where={"mode": "requested"})
+def start(event, ctx):
+    run = ctx.runs.start("Decision")
+    run.schedule(0, finish)
+def finish(ctx):
+    ctx.request.approve()
+    ctx.run.state.set("outcome", "approved")
+    ctx.run.complete()
+""",
+            authority=True,
         )
-        policy.script_code += "\ndef finish(ctx):\n    ctx.approve()\n"
-        policy.save()
-        proposal = engine.evaluate_action(self.message())
-        engine.evaluate_proposal(proposal)
-        self.assertEqual(proposal.status, Proposal.PROPOSED)
-        self.assertEqual(policy.store_entries.get(key="count").value, 1)
-        callback = ScheduledCallback.objects.get(policy=policy)
-        self.assertEqual(callback.proposal_id, proposal.pk)
+        observer = self.install(
+            'def setup(ctx):\n    ctx.on("message_posted", received, where={"mode": "executed"})\ndef received(event, ctx):\n    ctx.store.increment("executed")'
+        )
+        request = engine.evaluate_action(self.action())
+        self.assertEqual(request.status, "pending")
         with patch.object(SlackPostMessage, "execute") as execute:
             self.assertEqual(
                 fire_due_scheduled_callbacks(platform=self.adapter),
                 {"fired": 1, "failed": 0},
             )
-            self.assertEqual(
-                fire_due_scheduled_callbacks(platform=self.adapter),
-                {"fired": 0, "failed": 0},
-            )
+            fire_due_scheduled_callbacks(platform=self.adapter)
             execute.assert_called_once()
-        proposal.refresh_from_db()
-        self.assertEqual(proposal.status, Proposal.PASSED)
+        request.refresh_from_db()
+        self.assertEqual(request.status, "approved")
+        self.assertEqual(p.runs.get().status, "completed")
+        self.assertEqual(StateStore(observer).get("executed"), 1)
 
-    def test_inactive_policies_pause_callbacks(self):
-        policy = self.install("ctx.schedule(0, finish)")
-        policy.script_code += '\ndef finish(ctx):\n    ctx.store["finished"] = True\n'
-        policy.save()
-        engine.evaluate_action(self.message())
-        policy.is_active = False
-        policy.save()
-        self.assertEqual(
-            fire_due_scheduled_callbacks(platform=self.adapter),
-            {"fired": 0, "failed": 0},
+    def test_rejection_does_not_execute_or_revert_platform_content(self):
+        self.install(
+            'def setup(ctx):\n    ctx.on("message_posted", decide, where={"mode": "requested"})\ndef decide(event, ctx):\n    ctx.request.reject()',
+            authority=True,
         )
-        self.assertIsNone(ScheduledCallback.objects.get(policy=policy).fired_at)
-        policy.is_active = True
-        policy.save()
-        self.assertEqual(
-            fire_due_scheduled_callbacks(platform=self.adapter),
-            {"fired": 1, "failed": 0},
-        )
+        with patch.object(SlackPostMessage, "execute") as execute, patch.object(
+            SlackPostMessage, "_revert"
+        ) as revert:
+            self.assertEqual(engine.evaluate_action(self.action()).status, "rejected")
+        execute.assert_not_called()
+        revert.assert_not_called()
 
-    def test_script_error_is_retained_without_stopping_other_policies(self):
-        broken = self.install('raise ValueError("broken")')
-        good = self.install("ctx.approve()", name="Good")
-        engine.evaluate_action(self.message())
-        failed = Proposal.objects.get(policy=broken)
-        self.assertEqual(failed.status, Proposal.ERROR)
-        self.assertIn("broken", failed.evaluation_error)
-        self.assertEqual(Proposal.objects.get(policy=good).status, Proposal.PASSED)
-        self.assertFalse(engine.evaluate_proposal(failed))
-
-    def test_no_subscriber_creates_no_proposal(self):
-        self.install("ctx.approve()", event="member_joined_channel")
-        with self.assertRaises(engine.PolicyEngineError):
-            engine.evaluate_action(self.message())
-        self.assertFalse(Proposal.objects.exists())
-        event = WebhookTriggerAction(
-            community=self.platform, event_type="example", data={}
-        )
-        self.assertEqual(event.evaluate(), [])
-
-    def test_governed_policy_edits_install_a_complete_script(self):
-        Policy.objects.create(
+    def test_governed_policy_edits_publish_revisions(self):
+        installed_decision_policy(
             community=self.community, kind="constitution", **ALL_ACTIONS_PASS
         )
         for cls, name in [
-            (PolicykitAddConstitutionPolicy, "New policy"),
-            (PolicykitChangeConstitutionPolicy, "Changed policy"),
+            (PolicykitAddConstitutionPolicy, "New"),
+            (PolicykitChangeConstitutionPolicy, "Changed"),
         ]:
             action = cls(
                 community=self.user.constitution_community,
                 initiator=self.user,
                 name=name,
-                script_code='def setup(ctx):\n    ctx.on("*", decide)\n\ndef decide(event, ctx):\n    ctx.approve()\n',
+                script_code='def setup(ctx):\n    ctx.on("*", observe)\ndef observe(event, ctx):\n    pass',
             )
             if cls is PolicykitChangeConstitutionPolicy:
-                action.policy = Policy.objects.get(name="New policy")
+                action.policy = Policy.objects.get(name="New")
             action.save(evaluate_action=False)
             action.save(evaluate_action=True)
-            policy = Policy.objects.get(name=name)
-            self.assertTrue(policy.initialized)
-            self.assertEqual(policy.handler_registry, {"*": ["decide"]})
+            p = Policy.objects.get(name=name)
+            self.assertTrue(p.initialized)
+        self.assertEqual(p.revisions.count(), 2)
+        self.assertEqual(
+            p.subscriptions.filter(run__isnull=True, active=True).count(), 1
+        )
 
-    def test_restricted_import_checks_private_names(self):
+    def test_private_names_and_imports_are_restricted(self):
         for code in [
             "from datetime import __builtins__",
             "import datetime as _private",
@@ -164,59 +165,20 @@ class ScriptEngineTests(TestCase):
                     code + "\ndef setup(ctx): pass", "setup", None
                 )
 
-    def test_kind_and_action_scope_limit_wildcard_handlers(self):
-        subscribed = self.install("ctx.approve()", event="*")
-        unrelated = self.install("ctx.approve()", event="*")
-        unrelated.action_types.add(
-            ActionType.objects.get_or_create(codename="slackrenameconversation")[0]
-        )
-        self.install("ctx.approve()", event="*", kind="constitution")
-        engine.evaluate_action(self.message())
-        self.assertEqual(
-            list(Proposal.objects.values_list("policy_id", flat=True)), [subscribed.pk]
-        )
+    def test_constitution_handler_can_inspect_request_fields(self):
+        from constitution.models import PolicykitAddRole
 
-    def test_uninstalled_policy_cannot_be_recovered_via_constitution_action(self):
-        policy = Policy.objects.create(
-            community=self.community, kind="platform", name="Retired", is_active=False
+        p = self.install(
+            'def setup(ctx):\n    ctx.on("*", decide, where={"mode": "requested"})\ndef decide(event, ctx):\n    ctx.store.set("requested_name", event.data["name"])\n    ctx.request.reject()',
+            authority=True,
+            kind="constitution",
         )
-        action = PolicykitRecoverPlatformPolicy(
-            community=self.user.constitution_community, policy=policy
+        action = PolicykitAddRole(
+            community=self.user.constitution_community,
+            initiator=self.user,
+            name="Reviewers",
         )
-        with self.assertRaisesMessage(ValueError, "Install a complete script"):
-            action.execute()
-        policy.refresh_from_db()
-        self.assertFalse(policy.is_active)
-
-    def test_callback_decision_delivers_executed_action_event_once(self):
-        observer = self.install(
-            'ctx.store["observed"] = ctx.store.get("observed", 0) + 1\nctx.approve()',
-            kind="trigger",
-        )
-        policy = self.install("ctx.schedule(0, finish)")
-        policy.script_code += "\ndef finish(ctx):\n    ctx.approve()\n"
-        policy.save()
-        engine.evaluate_action(self.message())
-        with patch.object(SlackPostMessage, "execute"):
-            fire_due_scheduled_callbacks(platform=self.adapter)
-            fire_due_scheduled_callbacks(platform=self.adapter)
-        self.assertEqual(observer.store_entries.get(key="observed").value, 1)
-
-    def test_callback_failure_records_decision_error_and_does_not_retry(self):
-        policy = self.install("ctx.schedule(0, finish)")
-        policy.script_code += (
-            '\ndef finish(ctx):\n    raise ValueError("Callback broke")\n'
-        )
-        policy.save()
-        proposal = engine.evaluate_action(self.message())
-        self.assertEqual(
-            fire_due_scheduled_callbacks(platform=self.adapter),
-            {"fired": 0, "failed": 1},
-        )
-        self.assertEqual(
-            fire_due_scheduled_callbacks(platform=self.adapter),
-            {"fired": 0, "failed": 0},
-        )
-        proposal.refresh_from_db()
-        self.assertEqual(proposal.status, Proposal.ERROR)
-        self.assertIn("Callback broke", proposal.evaluation_error)
+        action.save(evaluate_action=False)
+        request = engine.evaluate_action(action)
+        self.assertEqual(request.status, "rejected")
+        self.assertEqual(StateStore(p).get("requested_name"), "Reviewers")

@@ -7,7 +7,8 @@ from django.core.exceptions import PermissionDenied
 from django.utils import timezone
 
 from policyengine import script_runtime
-from policyengine.models import Policy, Proposal, WebhookTriggerAction
+from policyengine.models import Policy
+from policyengine.state import StateStore
 from webapi.models import DemoEvent
 
 TEAM_ID = "POLICYKIT_LOCAL_DEMO"
@@ -16,18 +17,20 @@ USERNAME = "policykit-demo-admin"
 SAMPLE_POLICIES = [
     {
         "name": "Message review",
-        "description": "Reject messages containing spam; approve other messages. Local events only.",
+        "description": "Classify a message and finish a review run. Local events only.",
         "script_code": '''def setup(ctx):
     ctx.on("message_posted", review_message)
 
 def review_message(event, ctx):
     text = event.data.get("text", "")
-    ctx.store.set("last_message", text)
+    run = ctx.runs.start("Message review")
+    run.state.set("message", text)
     if "spam" in text.lower():
         ctx.log("Message rejected by the spam rule")
-        ctx.reject()
+        run.state.set("outcome", "rejected")
     else:
-        ctx.approve()
+        run.state.set("outcome", "approved")
+    run.complete()
 ''',
     },
     {
@@ -42,7 +45,6 @@ def acknowledge_report(event, ctx):
         ctx.store.set("reports", count)
         ctx.post_message(event.data.get("channel_id", "C_GENERAL"), "Report received. Thank you.")
         ctx.log("Report acknowledged")
-    ctx.approve()
 ''',
     },
 ]
@@ -92,18 +94,11 @@ def replay_event(user, policy, text, channel="C_GENERAL"):
     event = SimpleNamespace(type="message_posted", actor_id=user.username,
                             timestamp=timezone.now().timestamp(),
                             data={"text": text, "channel_id": channel})
-    # A trigger cannot perform Slack execute/revert calls when approve/reject is
-    # used. All explicit platform calls go through the local adapter above.
-    action = WebhookTriggerAction.objects.create(community=user.community, initiator=user,
-                                                 event_type="local.message_posted", data=event.data)
-    proposal = Proposal.objects.create(policy=policy, action=action, status=Proposal.PROPOSED)
-    log = logging.LoggerAdapter(logging.getLogger("db"), {"community": user.community.community, "proposal": proposal})
-    handlers = script_runtime.dispatch_event(policy, event, platform=adapter, proposal=proposal,
-                                            evaluation_context=SimpleNamespace(logger=log))
-    proposal.refresh_from_db()
-    result = {"status": proposal.status, "handlers": handlers, "messages": adapter.messages,
-              "actions": adapter.actions, "store": dict(policy.store_entries.values_list("key", "value")),
-              "proposal_id": proposal.pk}
-    DemoEvent.objects.create(community=policy.community, policy=policy, proposal=proposal,
+    handlers = script_runtime.dispatch_event(policy, event, platform=adapter)
+    run = policy.runs.order_by("-created_at").first()
+    result = {"status": run.status if run else "handled", "handlers": handlers, "messages": adapter.messages,
+              "actions": adapter.actions, "store": {key: StateStore(policy).get(key) for key in StateStore(policy).keys()},
+              "run_id": str(run.pk) if run else None}
+    DemoEvent.objects.create(community=policy.community, policy=policy,
                              event={"type": event.type, "data": event.data}, result=result)
     return result

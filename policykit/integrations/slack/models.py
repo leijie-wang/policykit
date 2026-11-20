@@ -28,31 +28,6 @@ class SlackCommunity(CommunityPlatform):
 
     team_id = models.CharField("team_id", max_length=150, unique=True)
 
-    def initiate_vote(self, proposal, users=None, post_type="channel", text=None, channel=None, options=None):
-        args = SlackUtils.construct_vote_params(proposal, users, post_type, text, channel, options)
-
-        # get plugin instance
-        plugin = metagov.get_community(self.community.metagov_slug).get_plugin("slack", self.team_id)
-        # start process
-        process = plugin.start_process("emoji-vote", **args)
-        # save reference to process on the proposal, so we can link up the signals later
-        proposal.governance_process = process
-        proposal.vote_post_id = process.outcome["message_ts"]
-        logger.debug(f"Saving proposal with vote_post_id '{proposal.vote_post_id}'")
-        proposal.save()
-
-    def initiate_advanced_vote(self, proposal, candidates, options, users=None, post_type="channel", title=None, channel=None, details=None):
-        args = SlackUtils.construct_select_vote_params(proposal, candidates, options, users, post_type, title, channel, details)
-
-        plugin = metagov.get_community(self.community.metagov_slug).get_plugin("slack", self.team_id)
-        # start process
-        process = plugin.start_process("advanced-vote", **args)
-        # save reference to process on the proposal, so we can link up the signals later
-        proposal.governance_process = process
-        proposal.vote_post_id = process.outcome["message_ts"]
-        logger.debug(f"Saving proposal with vote_post_id '{proposal.vote_post_id}'")
-        proposal.save()
-
     def _execute_platform_action(self, action, delete_policykit_post=False):
         obj = action
 

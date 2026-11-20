@@ -12,4 +12,5 @@ urlpatterns = [
     path("examples", views.examples),
     path("runs", views.runs),
     path("runs/<uuid:run_id>", views.detail),
+    path("runs/<uuid:run_id>/install", views.install),
 ]

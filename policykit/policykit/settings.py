@@ -42,7 +42,8 @@ env = environ.Env(
     POLICYKIT_DEPLOY_SECRET=(str, None),
     POLICYKIT_DEPLOY_COMMUNITY_ID=(str, None),
 )
-environ.Env.read_env()
+if os.environ.get("POLICYKIT_IGNORE_DOTENV") != "1":
+    environ.Env.read_env()
 
 DEBUG = env("DEBUG")
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS")
@@ -118,7 +119,6 @@ INSTALLED_APPS = [
 # The browser application is served independently from Django.
 POLICYKIT_FRONTEND_URL = os.environ.get("POLICYKIT_FRONTEND_URL", "http://localhost:5173")
 POLICYKIT_AGENT_LIVE_ENABLED = os.environ.get("POLICYKIT_AGENT_LIVE_ENABLED", "0") == "1"
-POLICYKIT_SANDBOX_SOURCE = os.environ.get("POLICYKIT_SANDBOX_SOURCE", "")
 POLICYKIT_LOCAL_DEMO = False
 
 SITE_ID = 1
@@ -362,3 +362,5 @@ SILKY_PYTHON_PROFILER_RESULT_PATH = _tmp_dir.name
 if DJANGO_SILK:
     MIDDLEWARE.insert(0, 'silk.middleware.SilkyMiddleware')
 
+
+POLICYKIT_RUNTIME_PLATFORM = "slack"

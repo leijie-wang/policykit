@@ -16,16 +16,65 @@ class SlackPlatformAdapter(PlatformAdapter):
 
     platform = "slack"
 
-    def __init__(self, community):
+    @classmethod
+    def action_events(cls):
+        return {
+            "slackpostmessage": "message_posted",
+            "slackjoinconversation": "member_joined_channel",
+        }
+
+    @classmethod
+    def event_specs(cls):
+        return [
+            {
+                "type": "slack.message",
+                "data_fields": [
+                    "text",
+                    "channel_id",
+                    "message_id",
+                    "thread_id",
+                    "timestamp",
+                ],
+            },
+            {"type": "slack.member_joined_channel", "data_fields": ["channel_id"]},
+            {
+                "type": "slack.reaction_added",
+                "data_fields": ["channel_id", "message_id", "reaction"],
+            },
+            {
+                "type": "slack.reaction_removed",
+                "data_fields": ["channel_id", "message_id", "reaction"],
+            },
+            {
+                "type": "slack.block_actions",
+                "data_fields": [
+                    "channel_id",
+                    "message_id",
+                    "action_id",
+                    "value",
+                    "actions",
+                ],
+            },
+        ]
+
+    def __init__(self, community, platform=None):
         self.community = community
+        self._selected_platform = platform
 
     @property
     def slack(self):
         from integrations.slack.models import SlackCommunity
 
-        slack = SlackCommunity.objects.filter(community=self.community).first()
+        choices = SlackCommunity.objects.filter(community=self.community)
+        if self._selected_platform:
+            choices = choices.filter(pk=self._selected_platform.pk)
+        if choices.count() > 1:
+            raise PolicyScriptError("Select a Slack workspace explicitly")
+        slack = choices.first()
         if slack is None:
-            raise PolicyScriptError(f"No SlackCommunity configured for community {self.community.pk}")
+            raise PolicyScriptError(
+                f"No SlackCommunity configured for community {self.community.pk}"
+            )
         return slack
 
     def get_channels(self):
@@ -37,19 +86,29 @@ class SlackPlatformAdapter(PlatformAdapter):
     def get_user(self, user_id):
         from policyengine.models import CommunityUser
 
-        user = CommunityUser.objects.filter(community__community=self.community, username=user_id).first()
+        user = CommunityUser.objects.filter(
+            community__community=self.community, username=user_id
+        ).first()
         if user is None:
             return None
         # Scripts check `r.lower() in {...}` against .roles, so hand back role
         # NAMES, not the CommunityRole objects get_roles() returns.
-        return _namespace(user, id=user.username, roles=[r.role_name for r in user.get_roles()])
+        return _namespace(
+            user, id=user.username, roles=[r.role_name for r in user.get_roles()]
+        )
 
     def get_message_reactions(self, channel_id, timestamp):
-        response = self.slack._make_generic_api_call(
-            "reactions.get", {"channel": channel_id, "timestamp": str(timestamp)}
-        ) or {}
+        response = (
+            self.slack._make_generic_api_call(
+                "reactions.get", {"channel": channel_id, "timestamp": str(timestamp)}
+            )
+            or {}
+        )
         message = response.get("message") or {}
-        return [{"name": r.get("name"), "count": r.get("count", 0)} for r in message.get("reactions", [])]
+        return [
+            {"name": r.get("name"), "count": r.get("count", 0)}
+            for r in message.get("reactions", [])
+        ]
 
     def post_message(self, target_id, text):
         # chat.postMessage takes a user id in `channel` and delivers a DM, so one
@@ -63,7 +122,12 @@ class SlackPlatformAdapter(PlatformAdapter):
         # against recent LogAPICalls by text, which is what stops a message
         # this policy just posted from coming back as an event and
         # re-triggering it.
-        response = self.slack._make_generic_api_call("chat.postMessage", {"channel": target_id, "text": text}) or {}
+        response = (
+            self.slack._make_generic_api_call(
+                "chat.postMessage", {"channel": target_id, "text": text}
+            )
+            or {}
+        )
         return response.get("ts")
 
     def count_members(self):
@@ -72,7 +136,6 @@ class SlackPlatformAdapter(PlatformAdapter):
 
     @classmethod
     def action_classes(cls):
-
         from policyengine.utils import get_action_classes
 
         return {c._meta.model_name: c for c in get_action_classes("slack") if c.ACTION}
@@ -82,3 +145,12 @@ class SlackPlatformAdapter(PlatformAdapter):
         slack = self.slack
         action.community = slack
         slack._execute_platform_action(action)
+
+    @property
+    def community_platform(self):
+        return self.slack
+
+    def voting_provider(self):
+        from integrations.slack.voting import SlackVotingProvider
+
+        return SlackVotingProvider(self.slack)

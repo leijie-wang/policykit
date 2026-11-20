@@ -1,4 +1,6 @@
 from RestrictedPython import safe_builtins, utility_builtins
+from RestrictedPython.Guards import safer_getattr
+import operator
 
 # permitted modules
 import datetime
@@ -11,6 +13,19 @@ import collections
 policykit_builtins = {
     # see: https://restrictedpython.readthedocs.io/en/latest/usage/policy.html#predefined-builtins
     **safe_builtins,
+    "any": any,
+    "all": all,
+    "sum": sum,
+    "min": min,
+    "max": max,
+    "list": list,
+    "dict": dict,
+    "enumerate": enumerate,
+    "sorted": sorted,
+    "reversed": reversed,
+    "zip": zip,
+    "iter": iter,
+    "next": next,
     # standard modules like math, random, string and set.
     **utility_builtins,
     # other modules that are permitted in policies, like datetime and json
@@ -56,3 +71,35 @@ def _guarded_import(mname, globals=None, locals=None, fromlist=None, level=None)
     if mname == "time":
         return __import__(mname, globals or {}, locals or {}, fromlist or ())
     raise SyntaxError(f"Restricted, cannot import '{mname}'")
+
+
+_MISSING = object()
+
+
+def guarded_getattr(obj, name):
+    from django.db.models import Model, QuerySet, Manager
+    if isinstance(obj, (Model, QuerySet, Manager)):
+        raise AttributeError("Database objects are not part of the script API")
+    value = safer_getattr(obj, name, default=_MISSING)
+    if value is _MISSING:
+        raise AttributeError(f"{type(obj).__name__} has no attribute {name!r}")
+    return value
+
+
+def guarded_inplace(op, left, right):
+    operations = {
+        "+=": operator.iadd,
+        "-=": operator.isub,
+        "*=": operator.imul,
+        "/=": operator.itruediv,
+        "//=": operator.ifloordiv,
+        "%=": operator.imod,
+        "**=": operator.ipow,
+        "<<=": operator.ilshift,
+        ">>=": operator.irshift,
+        "&=": operator.iand,
+        "|=": operator.ior,
+        "^=": operator.ixor,
+        "@=": operator.imatmul,
+    }
+    return operations[op](left, right)

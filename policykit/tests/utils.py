@@ -47,3 +47,17 @@ def create_slack_and_discord_community():
 
 def create_user_in_slack_community(community: SlackCommunity, username: str):
     return SlackUser.objects.create(username=username, community=community)
+
+
+def installed_decision_policy(**fields):
+    """An explicit configured authority, not an implicit first matching policy."""
+    from policyengine.models import Policy, ActionAuthority
+    from policyengine.runtime_models import default_capabilities
+    from policyengine.script_runtime import install_script_policy
+    from tests.test_script_runtime import FakePlatformAdapter
+    fields.update(initialized=False, capabilities=default_capabilities() + ["governance.decide"])
+    fields["script_code"] = fields["script_code"].replace('ctx.on("*", decide)', 'ctx.on("*", decide, where={"mode": "requested"})')
+    policy = Policy.objects.create(**fields)
+    install_script_policy(policy, platform=FakePlatformAdapter())
+    ActionAuthority.objects.create(community=policy.community, action_type=f"{policy.kind}.*", policy=policy)
+    return policy

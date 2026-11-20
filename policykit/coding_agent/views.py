@@ -27,6 +27,9 @@ def run_data(run):
         "status": run.status,
         "created_at": run.created_at,
         "result": run.result,
+        "policy_name": run.policy_name,
+        "installed_policy_id": run.installed_policy_id,
+        "community_name": run.community_context.get("name"),
     }
 
 
@@ -36,10 +39,17 @@ def validate_request(data):
         "policy_text",
         "script",
         "scenarios",
+        "policy_name",
+        "policy_kind",
+        "authoring",
+        "configuration",
     }:
         raise ValidationError(
             "Only policy text, mode, script, and scenarios may be submitted"
         )
+    configuration = data.get("configuration", {})
+    if not isinstance(configuration, dict) or len(json.dumps(configuration, allow_nan=False)) > 50000:
+        raise ValidationError("Configuration must be a JSON object of at most 50,000 characters")
     mode, text = data.get("mode", "supplied"), data.get("policy_text", "")
     if (
         mode not in ("supplied", "generate")
@@ -65,7 +75,30 @@ def validate_request(data):
             raise ValidationError("Each scenario needs a name and assertions")
     else:
         script, scenarios = "", []
+    if data.get("policy_kind", "platform") != "platform":
+        raise ValidationError(
+            "This generation and test workflow currently installs Slack platform policies"
+        )
+    name = data.get("policy_name", text.strip().split("\n")[0][:100])
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
+        raise ValidationError("Enter a policy name of 1–100 characters")
+    authoring = data.get("authoring")
+    if authoring is not None:
+        from coding_agent.authoring.schema import validate_state
+
+        authoring = validate_state(authoring)
+    if mode == "supplied":
+        from coding_agent.contract import validate_scenarios
+
+        try:
+            validate_scenarios(scenarios)
+        except (ValueError, TypeError) as exc:
+            raise ValidationError(str(exc)) from exc
     return {
+        "configuration": configuration,
+        "policy_name": name.strip(),
+        "policy_kind": "platform",
+        "authoring_state": authoring,
         "mode": mode,
         "policy_text": text,
         "script_code": script,
@@ -112,10 +145,14 @@ def runs(request):
     available = capabilities()
     if payload["mode"] == "generate" and not available["live_generation"]:
         raise ValidationError("Live generation is disabled in backend configuration")
-    if not available["source_available"]:
+    from coding_agent.context import for_community
+
+    try:
+        payload["community_context"] = for_community(community)
+    except Exception as exc:
         raise AgentUnavailable(
-            "The temporary sandbox runner is unavailable. Configure POLICYKIT_SANDBOX_SOURCE."
-        )
+            "Could not load the connected Slack channels. Check the integration and retry."
+        ) from exc
     Community.objects.select_for_update().get(pk=community.pk)
     if (
         AgentRun.objects.filter(
@@ -139,4 +176,125 @@ def detail(request, run_id):
     expire_stale_runs(community)
     return Response(
         run_data(get_object_or_404(AgentRun, pk=run_id, community=community))
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+@transaction.atomic
+def install(request, run_id):
+    """Explicitly install the immutable artifact from a passing run, once."""
+    from django.utils import timezone
+    from coding_agent.contract import RUNTIME, fingerprint, script_hash
+    from coding_agent.context import for_community
+    from policyengine.models import Policy
+    from policyengine.script_runtime import install_script_policy, PolicyScriptError
+    from webapi.models import PolicyAuthoringState
+
+    user = get_user(request)
+    if not user.is_community_admin:
+        raise PermissionDenied("Community administrator access is required")
+    if (
+        not isinstance(request.data, dict)
+        or set(request.data) - {"confirm"}
+        or request.data.get("confirm") is not True
+    ):
+        raise ValidationError(
+            "Confirm installation of the tested script in this community"
+        )
+    run = get_object_or_404(
+        AgentRun.objects.select_for_update(),
+        pk=run_id,
+        community=user.community.community,
+    )
+    if run.installed_at:
+        if not run.installed_policy_id:
+            raise ValidationError(
+                "This run was already installed and its policy was subsequently deleted"
+            )
+        return Response(
+            {
+                "success": True,
+                "policy_id": run.installed_policy_id,
+                "already_installed": True,
+            }
+        )
+    result = run.result
+    script = result.get("script", "")
+    report = result.get("stages", {}).get("report", {}).get("output", {})
+    if (
+        run.status != "completed"
+        or result.get("runtime") != RUNTIME
+        or not report.get("all_passed")
+        or not report.get("scenarios")
+        or not script
+    ):
+        raise ValidationError(
+            "Only a script with passing PolicyKit runtime scenarios can be installed"
+        )
+    if result.get("configuration", {}) != run.configuration:
+        raise ValidationError("Configuration changed after testing; run the scenarios again")
+    if result.get("runtime_fingerprint") != fingerprint() or result.get(
+        "script_hash"
+    ) != script_hash(script):
+        raise ValidationError(
+            "The runtime or script changed after testing. Run the scenarios again before installing"
+        )
+    try:
+        context = for_community(run.community)
+    except Exception as exc:
+        raise AgentUnavailable(
+            "Could not read the Slack integration. Nothing was installed"
+        ) from exc
+    if context["team_id"] != run.community_context.get("team_id"):
+        raise ValidationError(
+            "The connected workspace changed. Generate and test again for this workspace"
+        )
+    from webapi.demo import LocalDemoAdapter
+    from integrations.slack.runtime import SlackPlatformAdapter
+    from coding_agent.installation import InstallationAdapter
+    from policyengine.capabilities import requested_capabilities
+
+    try:
+        with transaction.atomic():
+            policy = Policy.objects.create(
+                community=run.community,
+                kind=run.policy_kind,
+                name=run.policy_name,
+                description=run.policy_text,
+                script_code=script,
+                configuration=run.configuration,
+                capabilities=requested_capabilities(script),
+                is_active=True,
+            )
+            adapter = (
+                LocalDemoAdapter()
+                if context["demo"]
+                else SlackPlatformAdapter(run.community)
+            )
+            registry = install_script_policy(
+                policy, platform=InstallationAdapter(adapter)
+            )
+            if not registry:
+                raise PolicyScriptError("Register event handlers before installation")
+            if run.authoring_state is not None:
+                PolicyAuthoringState.objects.create(
+                    policy=policy, data=run.authoring_state
+                )
+            run.installed_policy = policy
+            run.installed_at = timezone.now()
+            run.save(update_fields=["installed_policy", "installed_at", "updated_at"])
+    except Exception as exc:
+        raise ValidationError(
+            "The script could not be installed. No active policy was saved; review setup(ctx) and the integration"
+        ) from exc
+    return Response(
+        {
+            "success": True,
+            "policy_id": policy.pk,
+            "community_name": context["name"],
+            "handlers": registry,
+            "action_types": list(registry),
+        },
+        status=201,
     )

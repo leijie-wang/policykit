@@ -18,6 +18,8 @@ LOG_LEVELS = (
 class EvaluationLog(models.Model):
     community = models.ForeignKey(Community, blank=True, null=True, on_delete=models.SET_NULL)
     proposal = models.ForeignKey(Proposal, blank=True, null=True, on_delete=models.SET_NULL)
+    run = models.ForeignKey("policyengine.PolicyRun", blank=True, null=True, on_delete=models.SET_NULL)
+    event = models.ForeignKey("policyengine.PolicyEvent", blank=True, null=True, on_delete=models.SET_NULL)
     policy_str = models.CharField(max_length=150, blank=True)
     action_str = models.CharField(max_length=150, blank=True)
 

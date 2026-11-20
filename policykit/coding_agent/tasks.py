@@ -47,7 +47,9 @@ def execute_run(run_id):
             "mode": run.mode,
             "policy_text": run.policy_text,
             "script": run.script_code,
+            "configuration": run.configuration,
             "scenarios": run.scenarios,
+            "community_context": run.community_context,
         }
     try:
         result = execute(payload)

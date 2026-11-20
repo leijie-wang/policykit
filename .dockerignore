@@ -1,6 +1,9 @@
 # Backend build context: explicitly include only its source and requirements.
 **
 !requirements-local.txt
+!vendor/
+!vendor/metagov/
+!vendor/metagov/**
 !policykit/
 !policykit/**
 !docker/

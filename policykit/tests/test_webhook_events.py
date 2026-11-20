@@ -3,10 +3,11 @@ from types import SimpleNamespace
 from django.test import TestCase
 from metagov.plugins.slack.models import Slack
 from policyengine import script_runtime
-from policyengine.handlers import metagov_event_receiver
+from integrations.slack.handlers import slack_event_receiver as metagov_event_receiver
 from policyengine.models import (
     Policy,
     Proposal,
+    EventDelivery,
     WebhookTriggerAction,
     ExecutedActionTriggerAction,
 )
@@ -19,13 +20,14 @@ class WebhookScriptTests(TestCase):
         self.platform, self.user = create_slack_community_and_user()
         self.policy = Policy.objects.create(
             community=self.platform.community,
-            kind="trigger",
+            kind="platform",
             name="Webhook listener",
-            script_code='def setup(ctx):\n    ctx.on("slack.external_event", receive)\n\ndef receive(event, ctx):\n    ctx.store["text"] = event.data["text"]\n    ctx.approve()\n',
+            script_code='def setup(ctx):\n    ctx.on("slack.external_event", receive)\n\ndef receive(event, ctx):\n    ctx.store["text"] = event.data["text"]\n',
         )
         script_runtime.install_script_policy(self.policy)
         self.plugin = SimpleNamespace(
             name="slack",
+            community_platform_id=self.platform.team_id,
             community=SimpleNamespace(slug=self.platform.community.metagov_slug),
         )
 
@@ -39,7 +41,7 @@ class WebhookScriptTests(TestCase):
         )
         self.assertEqual(self.policy.store_entries.get(key="text").value, "hello")
         self.assertEqual(
-            Proposal.objects.get(policy=self.policy).status, Proposal.PASSED
+            EventDelivery.objects.get(subscription__policy=self.policy).status, "completed"
         )
 
     def test_bot_event_does_not_loop_back_into_policy(self):

@@ -39,6 +39,15 @@ def dashboard(request):
         data[f"{draft.kind}_policies"].append({"id": draft.pk, "name": draft.name,
                                               "description": draft.description, "is_draft": True})
     data["completed_proposals"] = list(data["completed_proposals"]) + sample_proposals()
+    from policyengine.models import PolicyRun, ActionRequest
+    data["runs"] = [{"id": str(run.pk), "policy_id": run.policy_id, "policy_name": run.policy.name,
+                     "status": run.status, "created_at": run.created_at,
+                     "revision": run.revision.number} for run in PolicyRun.objects.filter(policy__community=community)
+                    .select_related("policy", "revision").order_by("-created_at")[:50]]
+    data["action_requests"] = [{"id": row.pk, "action": str(row.action), "status": row.status,
+                                "policy": row.authority.name if row.authority else None}
+                              for row in ActionRequest.objects.filter(action__community__community=community)
+                              .select_related("action", "authority").order_by("-pk")[:50]]
     return Response(data)
 
 @api_view(['GET'])
@@ -200,64 +209,4 @@ def generated_policy_context(request):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def deploy_generated_policy(request):
-    """
-    Create a Policy from a script produced by an external policy
-    generation pipeline (see policy-llm's /deploy_to_policykit). Auth and
-    target community: see _deploy_target().
-    """
-    from django.db import transaction
-    from policyengine.models import Policy, ActionType
-    from policyengine import script_runtime
-
-    community, error = _deploy_target(request)
-    if error:
-        return error
-
-    name = request.data.get("name")
-    script_code = request.data.get("script_code")
-    if not name or not script_code:
-        return Response({"error": "both 'name' and 'script_code' are required"}, status=400)
-
-    # Install the policy: create it, then run its setup(ctx) exactly once.
-    # setup() is the real thing, not a dry run -- real scripts do real work in
-    # it (looking up channel ids to cache in ctx.store), and ctx.store /
-    # ctx.schedule need a saved policy to hang rows off. Anything setup() wrote
-    # is rolled back with the policy if it fails, so a script that can't run
-    # its own setup() leaves nothing behind.
-    try:
-        with transaction.atomic():
-            policy = Policy.objects.create(
-                kind='platform', name=name, community=community, script_code=script_code,
-            )
-            registry = script_runtime.install_script_policy(policy)
-
-            action_type_codenames = set()
-            unmapped_event_types = []
-            for event_type in registry.keys():
-                codename = script_runtime.event_type_to_action_type_codename(event_type)
-                if codename:
-                    action_type_codenames.add(codename)
-                else:
-                    unmapped_event_types.append(event_type)
-
-            if not action_type_codenames:
-                raise script_runtime.PolicyScriptError(
-                    "setup(ctx) didn't register any handlers whose event type maps to a known "
-                    f"ActionType (registered: {sorted(registry.keys()) or 'nothing'})"
-                )
-
-            for codename in action_type_codenames:
-                action_type, _ = ActionType.objects.get_or_create(codename=codename)
-                policy.action_types.add(action_type)
-    except script_runtime.PolicyScriptError as e:
-        return Response({"error": f"script rejected: {e}"}, status=400)
-    except Exception as e:
-        return Response({"error": f"script failed to install: {type(e).__name__}: {e}"}, status=400)
-
-    return Response({
-        "success": True,
-        "policy_id": policy.pk,
-        "action_types": sorted(action_type_codenames),
-        "unmapped_event_types": unmapped_event_types,
-    }, status=201)
-
+    return Response({"error": "Direct deployment is retired. Generate/test through /api/app/agent/runs and explicitly install the tested artifact."}, status=410)

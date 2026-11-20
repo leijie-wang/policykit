@@ -1425,7 +1425,7 @@ def build_system_prompt(community: dict | None = None) -> str:
         lines.append(f"Groups / permission levels: {', '.join(r) if isinstance(r, list) else r}")
     if community.get("channels"):
         c = community["channels"]
-        lines.append(f"Spaces: {', '.join(c) if isinstance(c, list) else c}")
+        lines.append("Spaces: " + (", ".join(f"#{item['name']} (ID {item['id']})" if isinstance(item, dict) else item for item in c) if isinstance(c, list) else str(c)))
 
     return "\n".join(lines) + "\n\n" + DEMO_SYSTEM_PROMPT
 

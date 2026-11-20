@@ -2,7 +2,7 @@
   "id": "moderator-announcements",
   "name": "Moderator announcements",
   "policy_text": "Pin announcements posted by moderators. Do not pin announcements from regular members.",
-  "script": "def setup(ctx):\n    ctx.on(\"message_posted\", pin_announcement)\n\ndef pin_announcement(event, ctx):\n    user = ctx.get_user(event.actor_id)\n    if user and \"moderator\" in user.roles:\n        if event.data.get(\"text\", \"\").startswith(\"Announcement:\"):\n            action = ctx.emit_action(\"pin_message\", channel_id=event.data[\"channel_id\"], message_id=event.data[\"message_id\"])\n            ctx.execute_action(action)\n",
+  "script": "def setup(ctx):\n    ctx.on(\"message_posted\", pin_announcement)\n\ndef pin_announcement(event, ctx):\n    user = ctx.get_user(event.actor_id)\n    if user and \"moderator\" in user.roles:\n        if event.data.get(\"text\", \"\").startswith(\"Announcement:\"):\n            ctx.execute_action(\"slackpinmessage\", channel=event.data[\"channel_id\"], timestamp=event.data[\"timestamp\"])\n",
   "scenarios": [
     {
       "name": "Moderator announcement is pinned",
@@ -46,7 +46,7 @@
         {
           "type": "action_count",
           "expected": {
-            "action_type": "pin_message",
+            "action_type": "slackpinmessage",
             "count": 1
           }
         }
@@ -94,7 +94,7 @@
         {
           "type": "action_count",
           "expected": {
-            "action_type": "pin_message",
+            "action_type": "slackpinmessage",
             "count": 0
           }
         }

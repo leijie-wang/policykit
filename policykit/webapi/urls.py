@@ -15,6 +15,7 @@ urlpatterns = [
     path("policies", views.policies),
     path("policies/<int:policy_id>", views.policy_detail),
     path("policies/<int:policy_id>/lifecycle", views.policy_lifecycle),
+    path("policies/<int:policy_id>/authority", views.policy_authority),
     path("demo/events", views.demo_event),
     path("agent/", include("coding_agent.urls")),
 ]

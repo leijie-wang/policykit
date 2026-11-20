@@ -1,7 +1,20 @@
 # Platform integrations
 
-PolicyKit is an application that sits on its own server. However, it would be prohibitive if users of a social platform needed to go to PolicyKit for every governance task, such as proposing an action or voting on a proposal. In addition, as PolicyKit needs to enforce policies, it must have a way of stopping and allowing actions that are carried out on the platform itself, since the platform already has an existing governance that PolicyKit must supersede. These capabilities are defined in platform integration libraries that can be developed for any platform to connect with PolicyKit. Once a single developer has created an integration using a platform’s web API, any community on that platform can use PolicyKit.
+Metagov handles platform authentication, API transport and incoming webhook
+verification. PolicyKit integrations normalize those occurrences into script
+events and provide explicit platform operations. Observing an action does not
+implicitly approve, reject or revert it; scripts need the corresponding operation
+grant to moderate existing content.
 
-In order to install PolicyKit to a community, there must be an **authentication workflow**, such as OAuth, for at least one admin or mod account to give access to PolicyKit so that it may govern a broad set of actions, including privileged ones. The platform integration must also specify ways to **send messages** to users on the platform. In order for PolicyKit to govern actions, it must know what **platform actions** are possible; these are specified via the creation of `GovernableAction` classes. Actions typically are carried out via web API endpoints provided by the platform that are then made available through an `execute()` method in the action class and undoable via a `revert()` method. Finally, the integration must incorporate a **listener** to listen for user actions on the platform as well as a listener for votes on a notification message. For instance, votes could be recorded via an emoji reaction or a reply to a notification message.
+Shared features can define a contract and their own records under
+`policyengine/features/`. Each integration can supply a concrete provider. The
+current voting feature has one `Vote`/`Ballot` pair; Slack renders the poll and
+handles its interactions in `integrations/slack/voting.py`. A run can own multiple
+polls, and the script determines their outcomes. Integration-specific features
+need not be generalized across all platforms.
 
-The repository contains integration modules for several platforms. Slack is the current local connection path; see [local Slack testing](slack-local.md). The new Discord integration work remains separately stashed while the application structure is reviewed. The presence of an older module is not evidence that its live connection is configured or tested.
+The old proposal vote helpers, typed ballot writers and pollers are retired.
+Historical tables live only under `policyengine/history/`; scripts cannot access
+them. A new provider must use the current feature contract rather than the
+historical Proposal model. Discord integration development remains separate from
+this cleanup; no stashed integration work was applied.

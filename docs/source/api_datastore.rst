@@ -1,12 +1,11 @@
-.. note::
+Scoped state
+============
 
-   These models document historical proposal records. New scripts use PolicyRun,
-   scoped state and independent votes; see ../../script-policies.md.
+``ctx.store`` owns policy-wide JSON values; ``run.state`` owns one workflow's
+values. Both use the same permission-scoped interface.
 
-.. _start:
+.. automodule:: policyengine.state
+   :members: StateStore
 
-Datastore
-=========
-
-.. automodule:: policyengine.models
-  :members: DataStore
+The retired proposal DataStore is a read-only table mapping in
+``policyengine.history.models``. New scripts cannot access it.

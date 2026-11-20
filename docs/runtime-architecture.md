@@ -27,7 +27,7 @@ flowchart LR
 | Delivery | One event/subscription occurrence, completion/error; no automatic new run | `engine.py` |
 | Storage | Same key/value API for policy and run owners; read/write grants and atomic increments | `state.py` |
 | Request | An action awaiting an explicit authority's decision; separate from run lifecycle | `operations.py` |
-| Feature | Optional shared contracts and storage, such as votes and ballots | `features/voting.py` |
+| Feature | Optional shared contracts and storage, such as votes and ballots | `features/models.py`, `features/voting.py` |
 | Integration | Platform normalization, API adapter, concrete features | `integrations/slack/` |
 | Gateway | Authentication, API transport, verified incoming events | `vendor/metagov/` |
 
@@ -76,10 +76,13 @@ Python-stack recovery or claim of exactly-once external effects.
 
 Slack is the implemented script adapter and voting provider. The current helper
 offers single-choice ballots rendered as Slack buttons, with one replaceable ballot
-per voter. Ranked and emoji-reaction polls are not automatically translated. Older integration
-models and upstream Metagov process classes remain for historical data and other
-gateway consumers; they are not an alternative PolicyKit execution engine. New
-PolicyKit votes do not use `Proposal.governance_process` or old proposal ballots.
+per voter. Ranked and emoji-reaction polls are not automatically translated.
+The old proposal, datastore and ballot tables are mapped only in
+`policyengine/history/models.py`, without executable helpers and with writes
+disabled. Current voting records live in `features/models.py`. Legacy integration
+vote receivers and polling have been removed; upstream Metagov process classes
+remain for other gateway consumers. The dashboard/API expose runs and action
+requests rather than the retired proposal lists.
 
 See [script-policies.md](script-policies.md) for the API/example and migration
 instructions, and [coding-agent.md](coding-agent.md) for authoring/testing.
@@ -97,3 +100,22 @@ instructions, and [coding-agent.md](coding-agent.md) for authoring/testing.
 - The container imports `/app/vendor/metagov/metagov/__init__.py`. Neither tests
   nor the demo used live platform/model credentials. The connected Slack database
   was not migrated; review and explicit reinstallation are still required there.
+
+## Active checkout and historical data (2026-11-20)
+
+`repos/policykit` now checks out `refactor/script-policy-only`. The hidden linked
+worktree is detached at the previous reviewed commit to preserve the source used
+by the existing Slack-connected processes. Develop and review in the main folder.
+
+Migration `0036_mark_historical_links` and the accompanying logger/webapi migrations
+rename Python attributes to `legacy_*` while preserving the original database
+columns and relationships. Old proposals, all four ballot types and stored values
+remain available for archive inspection. The runtime no longer imports those
+models or offers their execution helpers. Historical names remain in old migrations.
+
+Validation: all 131 backend tests passed, including migration fixtures preserving
+old proposals, all four ballot types, stored values and historical links. All 20
+browser checks passed after correcting one test fixture reference. The frontend
+build, migration consistency check and isolated Docker smoke flows also passed.
+The refreshed review demo is available at `http://localhost:5176`; the existing
+Slack-connected processes and database remain on the preserved snapshot.

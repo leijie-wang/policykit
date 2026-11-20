@@ -3,6 +3,10 @@
 The application runs from `frontend/` and `policykit/`. Documentation is under
 `docs/`; `scripts/` and `docker/` own local service/build tooling.
 
+The main `repos/policykit` folder checks out `refactor/script-policy-only` as of
+November 20. `.local/worktrees/script-policy` is a detached snapshot retained for
+the previously running native Slack setup, not the active development checkout.
+
 | Path | Keep or remove? |
 | --- | --- |
 | `.local/` | Keep. Native Python environment, databases, process state, collected Django admin assets, backups, and backend configuration. |
@@ -18,9 +22,8 @@ The application runs from `frontend/` and `policykit/`. Documentation is under
 On November 15, 2026, the workspace cleanup removed the unused old `.venv/`, two
 obsolete Metagov source copies (`metagov/` and `policykit/src/`), the ignored
 `policykit/deprecated.py` scratch file, a historical root log, and stale browser
-results/bytecode. The active environment imports Metagov from
-`.local/venv/lib/python3.11/site-packages`, installed from the pinned dependency
-in `requirements-local.txt`.
+results/bytecode. Since November 19 the application imports the checked-in source
+under `vendor/metagov`; native setup and Docker both use that local gateway.
 
 The sibling `policykit-deliberation/` was an unversioned Python/notebook prototype:
 it suggested three governance alternatives, then summarized a policy against
@@ -36,6 +39,7 @@ installed packages and interpreter caches are not archived.
 
 Legacy Bootstrap, CodeMirror, jQuery, Pika templates, and the backend Node build
 were already removed in earlier restructuring commits. Existing governance
-models, migrations, and integration modules remain because they still provide
-runtime behavior or historical database compatibility. Discord WIP remains in
-its separate Git stash.
+proposal/datastore/ballot table mappings now live in `policyengine/history/models.py`
+for read-only archive inspection. Their execution helpers, integration vote
+receivers and dashboard lists have been removed. Current voting records live in
+`policyengine/features/models.py`. Discord WIP remains in its separate Git stash.

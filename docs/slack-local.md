@@ -33,13 +33,25 @@ workspace is not connected, the login page now explains this and highlights
 configuration errors also display a recovery message instead of a silent return
 to the first page. Failed installations do not create partial PolicyKit communities.
 
-## Connected script-policy checkout (November 16, 2026)
+## Checkout location update (November 20, 2026)
 
-The current local tunnel runs `refactor/script-policy-only` from the linked
+Active development now uses `repos/policykit` on `refactor/script-policy-only`.
+The linked worktree described below is detached at the last reviewed commit so
+existing Slack-connected processes keep their original source. They have not been
+migrated or restarted as part of the proposal cleanup. The isolated architecture
+demo uses its own Docker database and serves port 5176.
+
+The launcher commands below refer to that older connected setup. Switching its
+source to the main folder also requires a reviewed database upgrade and policy
+reinstallation; a Git checkout change alone does not migrate that database.
+
+## Connected script-policy setup recorded November 16, 2026
+
+The November 16 local tunnel setup ran the script-policy code from the linked
 worktree `.local/worktrees/script-policy`. Its database is
 `policykit_slack_scripts`, migrated from a copy of `policykit_slack_local`;
-Redis database 2 holds its queues. The original database and original checkout
-remain unchanged. Existing Slack login sessions and integration settings were
+Redis database 2 holds its queues. The original database was preserved.
+Existing Slack login sessions and integration settings were
 copied; legacy staged rules are archived and inactive in the new database.
 
 From the original repository root, use the ignored launcher for this checkout:

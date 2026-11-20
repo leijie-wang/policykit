@@ -1,13 +1,11 @@
-.. note::
+Historical proposal records
+===========================
 
-   These models document historical proposal records. New scripts use PolicyRun,
-   scoped state and independent votes; see ../../script-policies.md.
+The proposal execution API has been retired. Current workflows use PolicyRun;
+explicit governed operations use ActionRequest. The dashboard shows those two
+concepts, with no pending/completed proposal sections.
 
-.. _start:
-
-Proposal
-================
-
-.. automodule:: policyengine.models
-  :members: Proposal
-  :exclude-members: DoesNotExist, MultipleObjectsReturned
+``policyengine.history.models`` maps old Proposal, DataStore and ballot tables
+for migration and archive inspection. These models reject writes and have no
+execution or vote-counting helpers. They are unavailable through script context.
+Existing rows and foreign-key links are preserved; no archived procedure resumes.

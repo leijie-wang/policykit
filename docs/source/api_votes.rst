@@ -1,31 +1,13 @@
-.. note::
+Voting feature
+==============
 
-   These models document historical proposal records. New scripts use PolicyRun,
-   scoped state and independent votes; see ../../script-policies.md.
+Scripts use ``ctx.votes`` or ``run.votes`` to create independent polls. A run may
+have several polls; thresholds and outcomes belong to the script.
 
-.. _start:
+.. automodule:: policyengine.features.models
+   :members: Vote, Ballot
+   :exclude-members: DoesNotExist, MultipleObjectsReturned
 
-Vote
-====================================
-
-UserVote
-~~~~~~~~~~~~~~~~~
-
-.. automodule:: policyengine.models
-  :members: UserVote
-
-BooleanVote
-~~~~~~~~~~~~~~~~~~~~
-
-| Extends ``UserVote``.
-
-.. automodule:: policyengine.models
-  :members: BooleanVote
-
-NumberVote
-~~~~~~~~~~~~~~~~~~~~
-
-| Extends ``UserVote``.
-
-.. automodule:: policyengine.models
-  :members: NumberVote
+The old BooleanVote, NumberVote, ChoiceVote and SelectVote tables are read-only
+historical mappings in ``policyengine.history.models``. They are not script APIs.
+See ``docs/script-policies.md`` for the current voting contract.

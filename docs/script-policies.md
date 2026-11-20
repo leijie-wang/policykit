@@ -99,3 +99,9 @@ is performed as part of code review/testing.
 Tests use `manage.py test tests webapi coding_agent`; migration coverage creates a
 separate PostgreSQL database. See [runtime-architecture.md](runtime-architecture.md)
 for lifecycle, dependency boundaries and execution limits.
+
+The proposal cleanup keeps historical table mappings in `policyengine/history/models.py`
+with writes disabled. `Vote`/`Ballot` are optional feature records in
+`policyengine/features/models.py`. Migration `0036` preserves original columns and
+links while naming remaining archive references `legacy_*`; no old ballot data is
+deleted. Current dashboard responses contain `runs` and `action_requests` only.

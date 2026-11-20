@@ -46,5 +46,7 @@ export type PolicyRecord = {
   needs_rewrite?: boolean;
   authoring?: AuthoringState | null;
   handlers?: Record<string, string[]>;
-  store?: Record<string, unknown>;
+  configuration?: Record<string, unknown>;
+  capabilities?: string[];
+  revision?: number;
 };

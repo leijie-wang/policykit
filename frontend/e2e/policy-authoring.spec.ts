@@ -3,13 +3,18 @@ import { readFileSync } from "node:fs";
 import { exampleDraft, exampleCode } from "../src/policy-authoring/example";
 import type { AuthoringState } from "../src/policy-authoring/model";
 
-async function fixture(page: Page, { live = false, installed = false } = {}) {
+const generatedCode = exampleCode + "\n# Generated and tested\n";
+
+async function fixture(
+  page: Page,
+  { live = false, installed = false, failed = false } = {},
+) {
   let policy = {
     id: 501,
     name: "Message review",
     description: "Review messages",
     kind: "platform",
-    runtime: "policykit-script-v1",
+    runtime: "policykit-script-v2",
     is_active: installed,
     initialized: installed,
     script_code: exampleCode,
@@ -133,18 +138,34 @@ async function fixture(page: Page, { live = false, installed = false } = {}) {
       return route.fulfill({
         json: {
           id: "test-run",
-          status: "completed",
+          status: failed ? "failed" : "completed",
+          community_name: "Example community",
           result: {
+            runtime: "policykit-script-v2",
+            script: generatedCode,
+            error: failed ? "A scenario did not pass" : null,
             stages: {
               script: {
                 status: "completed",
-                output: "def sandbox_handler(event, ctx): pass",
+                output: { script: generatedCode },
               },
               report: { status: "completed", output: { all_passed: true } },
             },
           },
         },
       });
+    if (path === "/api/app/agent/runs/test-run/install") {
+      policy = {
+        ...policy,
+        initialized: true,
+        is_active: true,
+        script_code: generatedCode,
+      };
+      return route.fulfill({
+        status: 201,
+        json: { success: true, policy_id: 501 },
+      });
+    }
     if (path === "/api/app/policies" || path === "/api/app/policies/501") {
       if (route.request().method() !== "GET")
         policy = { ...policy, ...route.request().postDataJSON() };
@@ -182,7 +203,10 @@ test("original styles and panels are retained; opening and loading an example ma
         getComputedStyle(el).getPropertyValue("--primary").trim(),
       ),
   ).toBe("#2563eb");
-  const retainedHTML = readFileSync("public/policy-authoring/index.html", "utf8");
+  const retainedHTML = readFileSync(
+    "public/policy-authoring/index.html",
+    "utf8",
+  );
   const sourceCSS = retainedHTML.match(/<style>([\s\S]*?)<\/style>/)![1];
   expect(await ui.locator("head style").first().textContent()).toBe(sourceCSS);
   await ui.getByRole("button", { name: "Load example" }).click();
@@ -270,7 +294,7 @@ test("chat errors keep the draft and typed message; installed policies retain re
   expect(f.errors).toEqual([]);
 });
 
-test("generation is manual, queues once, and never replaces or deploys installed policy code", async ({
+test("generation is manual, queues once, and saving the tested draft does not install it", async ({
   page,
 }) => {
   const f = await fixture(page, { live: true });
@@ -283,16 +307,17 @@ test("generation is manual, queues once, and never replaces or deploys installed
   expect(f.calls.filter((c) => c.path.includes("/agent/"))).toHaveLength(0);
   await ui.locator("#name-modal-confirm").click();
   await expect(ui.locator("#code-modal-pre")).toContainText(
-    "def sandbox_handler",
+    "# Generated and tested",
   );
-  await expect(ui.locator("#code-deploy-btn")).toBeHidden();
-  await expect(ui.locator("#pk-result-note")).toContainText("not installed");
+  await expect(ui.locator("#code-deploy-btn")).toBeEnabled();
+  await expect(ui.locator("#pk-result-note")).toContainText("Not installed");
   expect(f.calls.filter((c) => c.path.endsWith("/generate"))).toHaveLength(1);
   expect(f.calls.filter((c) => c.path.endsWith("/runs"))).toHaveLength(1);
   await ui.locator("#code-close-btn").click();
   await ui.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page).toHaveURL(/policies\/501$/);
-  expect(f.getPolicy().script_code).toBe(exampleCode);
+  expect(f.getPolicy().script_code).toBe(generatedCode);
+  expect(f.calls.some((c) => c.path.endsWith("/install"))).toBe(false);
   expect(f.errors).toEqual([]);
 });
 
@@ -324,4 +349,48 @@ test("narrow layouts remain contained and a missing backend key disables live ac
   });
   expect(f.calls.filter((c) => c.path.includes("/agent/"))).toHaveLength(0);
   expect(f.errors).toEqual([]);
+});
+
+test("installation requires an explicit click and opens the installed policy", async ({
+  page,
+}) => {
+  const f = await fixture(page, { live: true });
+  await page.goto("/policies/new");
+  const ui = frame(page);
+  await ui.getByRole("button", { name: "Load example" }).click();
+  await ui.locator('[data-view="blocks"]').click();
+  await ui.locator("#summary-generate-btn").click();
+  await ui.locator("#name-modal-confirm").click();
+  await expect(ui.locator("#code-modal-pre")).toContainText(
+    "# Generated and tested",
+  );
+  expect(f.calls.some((c) => c.path.endsWith("/install"))).toBe(false);
+  await expect(ui.locator("#code-deploy-btn")).toHaveText(
+    "Install in Example community",
+  );
+  await ui.locator("#code-deploy-btn").click();
+  await expect(page).toHaveURL(/policies\/501$/);
+  expect(f.calls.filter((c) => c.path.endsWith("/install"))).toEqual([
+    { path: "/api/app/agent/runs/test-run/install", data: { confirm: true } },
+  ]);
+  expect(f.getPolicy().initialized).toBe(true);
+  expect(f.getPolicy().script_code).toBe(generatedCode);
+  expect(f.errors).toEqual([]);
+});
+
+test("failed scenarios keep code reviewable and installation disabled", async ({
+  page,
+}) => {
+  const f = await fixture(page, { live: true, failed: true });
+  await page.goto("/policies/new");
+  const ui = frame(page);
+  await ui.getByRole("button", { name: "Load example" }).click();
+  await ui.locator('[data-view="blocks"]').click();
+  await ui.locator("#summary-generate-btn").click();
+  await ui.locator("#name-modal-confirm").click();
+  await expect(ui.locator("#code-modal-error")).toContainText(
+    "A scenario did not pass",
+  );
+  await expect(ui.locator("#code-deploy-btn")).toBeDisabled();
+  expect(f.calls.some((c) => c.path.endsWith("/install"))).toBe(false);
 });

@@ -27,7 +27,7 @@ type Context = {
     name: string;
     platform: string;
     roles: string[];
-    channels: string[];
+    channels: { id: string; name: string }[];
   };
   live_authoring: boolean;
   live_generation: boolean;
@@ -80,6 +80,10 @@ function OriginalAuthoring({
             kind: value.kind,
             script_code: value.code,
             authoring: value.state,
+            configuration: policy?.configuration || {},
+            ...(policy?.capabilities
+              ? { capabilities: policy.capabilities }
+              : {}),
           }),
         },
       );
@@ -99,6 +103,7 @@ function OriginalAuthoring({
       name: latest.current.name,
       hasCode: !!policy,
       context,
+      kind: latest.current.kind,
       readOnly,
       csrf: session?.csrf_token,
     });
@@ -113,6 +118,20 @@ function OriginalAuthoring({
         return;
       const data = event.data;
       if (data.type === "initialized") setReady(true);
+      if (data.type === "generated" && !readOnly) {
+        latest.current = {
+          ...latest.current,
+          code: data.script,
+          state: data.state,
+          name: data.name || latest.current.name,
+          description: data.description || latest.current.description,
+        };
+        setDraft(latest.current);
+      }
+      if (data.type === "installed" && !readOnly) {
+        queryClient.invalidateQueries();
+        navigate(`/policies/${data.policy_id}`);
+      }
       if (["save", "details"].includes(data.type)) {
         latest.current = {
           ...latest.current,
@@ -221,7 +240,6 @@ function OriginalAuthoring({
               >
                 <option value="platform">Platform</option>
                 <option value="constitution">Constitutional</option>
-                <option value="trigger">Trigger</option>
               </SelectField>
               <>
                 <label htmlFor="policy-code">PolicyKit script</label>

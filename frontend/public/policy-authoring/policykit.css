@@ -2,7 +2,7 @@
 #pk-policy-name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #pk-status { max-width: 230px; }
 #pk-status.error { color: var(--warn-text); }
-#code-deploy-btn { display: none; }
+
 #pk-result-note { margin: 8px 20px; font-size: 12px; color: var(--muted); }
 #pk-save { color: var(--primary); border-color: var(--primary-border); }
 body.pk-readonly #pk-save, body.pk-readonly #pk-example { display: none; }

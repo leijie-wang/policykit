@@ -24,7 +24,7 @@ export function Runtime({ policy }: { policy: PolicyRecord }) {
       api<{
         status: string;
         messages: { text: string }[];
-        proposal_id: number;
+        run_id: string | null;
       }>("/api/app/demo/events", {
         method: "POST",
         body: JSON.stringify({ policy_id: policy.id, text: message }),
@@ -36,12 +36,8 @@ export function Runtime({ policy }: { policy: PolicyRecord }) {
     <section className="authoring-runtime">
       <h3>Policy details</h3>
       <p>
-        {policy.kind === "constitution"
-          ? "Constitutional"
-          : policy.kind === "trigger"
-            ? "Trigger"
-            : "Platform"}{" "}
-        · Script policy
+        {policy.kind === "constitution" ? "Constitutional" : "Platform"} ·
+        Script policy
       </p>
       {installed && (
         <>
@@ -71,14 +67,21 @@ export function Runtime({ policy }: { policy: PolicyRecord }) {
               </p>
             </>
           )}
-          {policy.store && (
-            <details>
-              <summary>Saved state</summary>
-              <pre className="json-view">
-                {JSON.stringify(policy.store, null, 2)}
-              </pre>
-            </details>
-          )}
+          <p>Revision {policy.revision || "—"}</p>
+          <details>
+            <summary>Script capabilities</summary>
+            <ul>
+              {policy.capabilities?.map((capability) => (
+                <li key={capability}>{capability}</li>
+              ))}
+            </ul>
+          </details>
+          <details>
+            <summary>Configuration</summary>
+            <pre className="json-view">
+              {JSON.stringify(policy.configuration || {}, null, 2)}
+            </pre>
+          </details>
         </>
       )}
       {session?.local_demo && session.user?.is_admin && (
@@ -116,11 +119,11 @@ export function Runtime({ policy }: { policy: PolicyRecord }) {
           )}
           {replay.data && (
             <Notice role="status">
-              <strong>Decision: {replay.data.status}</strong>
+              <strong>Execution: {replay.data.status}</strong>
               {replay.data.messages.map((m, i) => (
                 <p key={i}>{m.text}</p>
               ))}
-              <p>Recorded as proposal #{replay.data.proposal_id}</p>
+              {replay.data.run_id && <p>Run {replay.data.run_id}</p>}
             </Notice>
           )}
         </>

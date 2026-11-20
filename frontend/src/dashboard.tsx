@@ -71,7 +71,21 @@ type DashboardRoleSummary = {
 type CommunityDashboard = {
   roles: DashboardRoleSummary[];
   community_docs: CommunityDoc[];
-  trigger_policies: PolicySummary[];
+  runs?: {
+    id: string;
+    policy_id: number;
+    policy_name: string;
+    label?: string;
+    status: string;
+    created_at: string;
+    revision: number;
+  }[];
+  action_requests?: {
+    id: number;
+    action: string;
+    status: string;
+    policy: string;
+  }[];
   platform_policies: PolicySummary[];
   constitution_policies: PolicySummary[];
   pending_proposals: ProposalSummary[];
@@ -517,6 +531,41 @@ export function Proposals() {
   return (
     <aside className="proposals-column" aria-label="Community proposals">
       <section>
+        <h2>Policy runs</h2>
+        {!data?.runs?.length && <p className="text-grey-dark">No runs</p>}
+        <ol className="proposal-list">
+          {data?.runs?.map((run) => (
+            <li key={run.id} className="py-2">
+              <p>
+                <a href={`/policies/${run.policy_id}`}>
+                  {run.label || run.policy_name}
+                </a>{" "}
+                · {run.status}
+              </p>
+              <p className="proposal-time">
+                <time dateTime={run.created_at}>
+                  {new Date(run.created_at).toLocaleString()}
+                </time>
+              </p>
+            </li>
+          ))}
+        </ol>
+      </section>
+      {!!data?.action_requests?.length && (
+        <section>
+          <h2>Action requests</h2>
+          <ol className="proposal-list">
+            {data.action_requests.map((item) => (
+              <li key={item.id}>
+                <p>
+                  {item.action} · {item.status}
+                </p>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      <section>
         <h2>Pending Proposals</h2>
         <ProposalsList proposals={data?.pending_proposals} />
       </section>
@@ -538,11 +587,7 @@ export function Dashboard() {
           <Guidelines />
           <Policies
             type={null}
-            policies={
-              data
-                ? [...data.trigger_policies, ...data.platform_policies]
-                : undefined
-            }
+            policies={data ? data.platform_policies : undefined}
           />
           <MetaGovernance />
         </div>

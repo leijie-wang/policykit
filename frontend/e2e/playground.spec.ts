@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/login");
@@ -8,14 +8,37 @@ test.beforeEach(async ({ page }) => {
   ).toBeVisible();
 });
 
+async function openPolicy(page: Page, name: string) {
+  await page.goto("/");
+  await page
+    .locator(".dashboard-main")
+    .getByRole("link", { name, exact: true })
+    .click();
+  await page
+    .frameLocator('iframe[title="Policy authoring"]')
+    .getByRole("button", { name: "Policy details & code" })
+    .click();
+}
+
+async function replay(page: Page, message: string) {
+  await page.getByLabel("Message", { exact: true }).fill(message);
+  const response = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/app/demo/events") &&
+      r.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "Replay message" }).click();
+  expect((await response).status()).toBe(200);
+}
+
 test("community pages load through the SPA and log out", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   for (const [path, title] of [
-    ["/policies", "Policies"],
+    ["/", "Home"],
     ["/members", "Members"],
     ["/actions", "Propose an action"],
-    ["/main/settings", "Settings"],
+    ["/settings", "Settings"],
   ]) {
     await page.goto(path);
     await expect(
@@ -24,7 +47,7 @@ test("community pages load through the SPA and log out", async ({ page }) => {
   }
   await page.getByRole("tab", { name: "Integrations", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Platform connections" }),
+    page.getByRole("heading", { name: "Integrations", exact: true }),
   ).toBeVisible();
   await page.goto("/logs");
   await expect(
@@ -37,29 +60,19 @@ test("community pages load through the SPA and log out", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("installed policies record decisions, state and governed lifecycle changes", async ({
+test("installed policies record runs and governed lifecycle changes", async ({
   page,
 }) => {
-  await page.goto("/policies");
-  await page
-    .getByRole("link")
-    .filter({
-      has: page.getByRole("heading", { name: "Message review", exact: true }),
-    })
-    .click();
-  await page.getByLabel("Message", { exact: true }).fill("spam offer");
-  await page.getByRole("button", { name: "Replay message" }).click();
+  await openPolicy(page, "Message review");
+  await replay(page, "spam offer");
   await expect(
-    page.getByText("Decision: failed", { exact: true }),
+    page.getByText("Execution: completed", { exact: true }),
   ).toBeVisible();
-  await page
-    .getByLabel("Message", { exact: true })
-    .fill("Hello from the browser test");
-  await page.getByRole("button", { name: "Replay message" }).click();
+  await replay(page, "Hello from the browser test");
   await expect(
-    page.getByText("Decision: passed", { exact: true }),
+    page.getByText("Execution: completed", { exact: true }),
   ).toBeVisible();
-  await expect(page.locator(".json-view")).toContainText(
+  await expect(page.locator(".json-view").first()).not.toContainText(
     "Hello from the browser test",
   );
   await page.getByRole("button", { name: "Propose removal" }).click();
@@ -75,23 +88,14 @@ test("installed policies record decisions, state and governed lifecycle changes"
     const recover = page.getByRole("button", { name: "Propose recovery" });
     if (await recover.isVisible()) await recover.click();
   }
-  await page.goto("/policies");
-  await page
-    .getByRole("link")
-    .filter({
-      has: page.getByRole("heading", {
-        name: "Report acknowledgements",
-        exact: true,
-      }),
-    })
-    .click();
-  await page.getByRole("button", { name: "Replay message" }).click();
+  await openPolicy(page, "Report acknowledgements");
+  await replay(page, "report: a local problem");
   await expect(
     page.getByText("Report received. Thank you.", { exact: true }),
   ).toBeVisible();
 });
 
-test("Brian's pipeline runs both examples, records failures, and persists history", async ({
+test("the coding agent tests every example, records failures and persists history", async ({
   page,
 }) => {
   await page.goto("/tools/scenarios");
@@ -104,7 +108,7 @@ test("Brian's pipeline runs both examples, records failures, and persists histor
     .evaluateAll((nodes) =>
       nodes.map((node) => (node as HTMLOptionElement).value),
     );
-  expect(options).toHaveLength(2);
+  expect(options).toHaveLength(3);
   for (const sample of options) {
     await samples.selectOption(sample);
     await page

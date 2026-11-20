@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the local container stack through its browser-facing HTTP origin.
 
-Creates three coding-agent runs in the demo database. Refuses non-demo servers
+Tests the supplied examples and a failing script in the demo database. Refuses non-demo servers
 before logging in or submitting work. Uses no platform or model credentials.
 """
 import argparse
@@ -57,16 +57,17 @@ def main():
     assert session["authenticated"] and session["user"]["is_admin"]
     token = session["csrf_token"]
     assert request("/api/app/policies"), "Demo policies were not seeded"
-    assert request("/api/app/agent/health")["source_available"], "Sandbox source is not mounted"
+    assert request("/api/app/agent/health")["runtime"] == "policykit-script-v2"
     print("React routes, paper, admin assets, session login, CSRF, and seed data passed.", flush=True)
 
     examples = request("/api/app/agent/examples")
-    assert len(examples) == 2
-    payloads = [{key: example[key] for key in ("policy_text", "script", "scenarios")}
+    assert len(examples) == 3
+    payloads = [{**{key: example[key] for key in ("policy_text", "script", "scenarios")},
+                 "configuration": example.get("configuration", {})}
                 for example in examples]
     payloads.append({**payloads[0], "script": 'def setup(ctx):\n    raise ValueError("smoke test")\n'})
     for index, payload in enumerate(payloads):
-        expected = "failed" if index == 2 else "completed"
+        expected = "failed" if index == len(payloads) - 1 else "completed"
         payload.update(mode="supplied", policy_text="Docker smoke: " + payload["policy_text"])
         run = request("/api/app/agent/runs", data=payload, token=token, expected=202)
         deadline = time.monotonic() + 60

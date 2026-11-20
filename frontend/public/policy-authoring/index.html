@@ -1890,11 +1890,12 @@
           <h2 id="code-modal-title">Generated Policy Bot</h2>
           <div id="code-modal-actions">
             <button class="btn-sm" id="code-copy-btn">Copy</button>
-            <button class="btn-sm" id="code-deploy-btn">Deploy to PolicyKit</button>
+            <button class="btn-sm" id="code-deploy-btn">Install tested policy</button>
             <button class="btn-sm" id="code-close-btn">Close</button>
           </div>
         </div>
         <div id="code-modal-error" class="hidden"></div>
+        <p id="pk-install-note" style="font-size:13px;color:var(--muted);margin:12px 0"></p>
         <div id="code-modal-deploy-result" class="hidden"></div>
         <div id="code-modal-body"><pre id="code-modal-pre"></pre></div>
       </div>
@@ -4659,7 +4660,7 @@
         $codeModalOverlay.classList.remove('hidden');
         // Only offer deploying an actually-generated script, not a failed
         // attempt's leftover partial output (if any) or the loading placeholder.
-        $codeDeployBtn.disabled = !script;
+        $codeDeployBtn.disabled = !script || !!errorText;
       }
       function closeCodeModal() {
         $codeModalOverlay.classList.add('hidden');
@@ -4693,7 +4694,7 @@
         const name = S.lastPolicyName || defaultPolicyName();
 
         $codeDeployBtn.disabled = true;
-        $codeDeployBtn.textContent = 'Deploying…';
+        $codeDeployBtn.textContent = 'Installing…';
         hideDeployResult();
         try {
           const result = await apiDeployToPolicyKit(name, script);
@@ -4711,7 +4712,7 @@
         } finally {
           $codeDeployResult.classList.remove('hidden');
           $codeDeployBtn.disabled = false;
-          $codeDeployBtn.textContent = 'Deploy to PolicyKit';
+          $codeDeployBtn.textContent = 'Install tested policy';
         }
       });
 

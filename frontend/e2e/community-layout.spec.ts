@@ -190,7 +190,7 @@ async function communityFixture(page: Page) {
         id: 100,
         is_active: false,
         initialized: false,
-        runtime: "policykit-script-v1",
+        runtime: "policykit-script-v2",
         handlers: {},
         store: {},
       };

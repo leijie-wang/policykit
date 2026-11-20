@@ -31,9 +31,15 @@ type Run = {
   mode: string;
   policy_text: string;
   status: string;
+  policy_name?: string;
   created_at: string;
+  installed_policy_id?: number;
+  community_name?: string;
   result: {
     error?: string;
+    runtime?: string;
+    capabilities?: string[];
+    configuration?: Record<string, unknown>;
     stages?: Record<string, Stage>;
   };
 };
@@ -45,6 +51,15 @@ const stageLabels: Record<string, string> = {
   revise: "Revise",
   report: "Report",
 };
+function reportSummary(output: object): string {
+  const report = output as {
+    summary?: string;
+    scenarios?: { passed: boolean }[];
+  };
+  if (report.scenarios)
+    return `${report.scenarios.filter((s) => s.passed).length}/${report.scenarios.length} scenarios passed`;
+  return report.summary || "Review the execution report below.";
+}
 export function Workbench() {
   const session = useSession().data;
   const [draft, setDraft] = useState<Example | null>(null);
@@ -105,9 +120,20 @@ export function Workbench() {
       });
     },
     onSuccess: (result) => {
+      install.reset();
       setSelectedRun(result.id);
       setSelectedStage("execute");
       queryClient.invalidateQueries({ queryKey: ["agent-runs"] });
+    },
+  });
+  const install = useMutation({
+    mutationFn: () =>
+      api<{ policy_id: number }>(`/api/app/agent/runs/${selectedRun}/install`, {
+        method: "POST",
+        body: JSON.stringify({ confirm: true }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries();
     },
   });
   const update = (field: "policy_text" | "script", text: string) => {
@@ -290,6 +316,43 @@ export function Workbench() {
                 {run.data.result.error}
               </Notice>
             )}
+            {run.data?.status === "completed" &&
+              run.data.result.runtime === "policykit-script-v2" &&
+              session?.user?.is_admin && (
+                <div className="page-stack">
+                  <p>
+                    Installing enables the tested script and its scheduled work
+                    in {run.data.community_name || session.community?.name}.
+                  </p>
+                  <details>
+                    <summary>Review script permissions</summary>
+                    <ul>
+                      {run.data.result.capabilities?.map((capability) => (
+                        <li key={capability}>{capability}</li>
+                      ))}
+                    </ul>
+                  </details>
+                  {run.data.installed_policy_id || install.data ? (
+                    <a
+                      href={`/policies/${run.data.installed_policy_id || install.data?.policy_id}`}
+                    >
+                      Open installed policy
+                    </a>
+                  ) : (
+                    <Button
+                      isDisabled={install.isPending}
+                      onPress={() => install.mutate()}
+                    >
+                      Install tested policy
+                    </Button>
+                  )}
+                  {install.error && (
+                    <Notice tone="error" role="alert">
+                      {install.error.message}
+                    </Notice>
+                  )}
+                </div>
+              )}
             {run.data?.result.stages && (
               <>
                 <Tabs
@@ -310,15 +373,14 @@ export function Workbench() {
                     {selectedStage === "report" &&
                     stage?.output &&
                     typeof stage.output === "object" ? (
-                      <p className="report-summary">
-                        {String(
-                          (
-                            stage.output as {
-                              summary: string;
-                            }
-                          ).summary,
-                        )}
-                      </p>
+                      <>
+                        <p className="report-summary">
+                          {reportSummary(stage.output)}
+                        </p>
+                        <pre className="json-view">
+                          {JSON.stringify(stage.output, null, 2)}
+                        </pre>
+                      </>
                     ) : (
                       <pre className="json-view">
                         {typeof stage?.output === "string"
@@ -333,8 +395,9 @@ export function Workbench() {
                   </div>
                 </Tabs>
                 <p className="muted contract-note">
-                  These results use Brian’s sandbox runtime. Installing a policy
-                  requires checking it against PolicyKit’s runtime.
+                  {run.data.result.runtime === "policykit-script-v2"
+                    ? "Scenarios use PolicyKit’s runtime with simulated Slack effects. Review the script and report before installing."
+                    : "This is an older test report. Run the script against the current PolicyKit runtime before installing."}
                 </p>
               </>
             )}
@@ -350,11 +413,14 @@ export function Workbench() {
                 <Button
                   className={item.id === selectedRun ? "selected" : ""}
                   key={item.id}
-                  onPress={() => setSelectedRun(item.id)}
+                  onPress={() => {
+                    install.reset();
+                    setSelectedRun(item.id);
+                  }}
                   type="button"
                   variant="unstyle"
                 >
-                  <span>{item.policy_text}</span>
+                  <span>{item.policy_name || item.policy_text}</span>
                   <small>
                     {item.id === selectedRun
                       ? run.data?.status || item.status

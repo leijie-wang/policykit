@@ -6,12 +6,14 @@ export const exampleCode = `def setup(ctx):
 
 def review_message(event, ctx):
     text = event.data.get("text", "")
-    ctx.store.set("last_message", text)
+    run = ctx.runs.start("Message review")
+    run.state.set("message", text)
     if "spam" in text.lower():
         ctx.log("Message rejected by the spam rule")
-        ctx.reject()
+        run.state.set("outcome", "rejected")
     else:
-        ctx.approve()
+        run.state.set("outcome", "approved")
+    run.complete()
 `;
 export function exampleDraft(): AuthoringState {
   const state = emptyState();

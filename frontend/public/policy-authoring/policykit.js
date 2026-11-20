@@ -5,7 +5,7 @@
 (() => {
   const nativeFetch = window.fetch.bind(window);
   const PK = { initialized: false, readOnly: true, context: {}, csrf: '', requests: 0,
-    allowProjection: false, lastRunId: null, generating: false, initialState: null };
+    allowProjection: false, lastRunId: null, lastArtifact: null, kind: "platform", generating: false, initialState: null };
   const status = document.getElementById('pk-status');
   const parentMessage = (type, data = {}) => window.parent.postMessage({ source: 'policykit-authoring', type, ...data }, location.origin);
   function setStatus(text, error = false) { status.textContent = text; status.classList.toggle('error', error); }
@@ -89,7 +89,7 @@
   }
   function setCommunity(context, saved) {
     const base = context.community || {};
-    S.community = { ...base, ...saved, platform: base.platform ? base.platform[0].toUpperCase() + base.platform.slice(1) : '', channel_map: {}, role_map: {} };
+    S.community = { ...base, description: saved?.description || base.description || '', channels: (base.channels || []).map(c => typeof c === 'string' ? c : c.name), platform: base.platform ? base.platform[0].toUpperCase() + base.platform.slice(1) : '', channel_map: Object.fromEntries((base.channels || []).filter(c => typeof c === 'object').map(c => [c.name, c.id])), role_map: {} };
     document.getElementById('cf-platform').value = S.community.platform;
     document.getElementById('cf-name').value = S.community.name || '';
     document.getElementById('cf-members').value = S.community.member_count || '';
@@ -97,7 +97,7 @@
     document.getElementById('cf-roles').value = (S.community.roles || []).join(', ');
     document.getElementById('cf-channels').value = (S.community.channels || []).join(', ');
     // Identity and permissions come from the signed-in community; descriptive context remains editable.
-    ['cf-platform', 'cf-name', 'cf-roles'].forEach(id => { document.getElementById(id).disabled = true; });
+    ['cf-platform', 'cf-name', 'cf-roles', 'cf-channels'].forEach(id => { document.getElementById(id).disabled = true; });
     updateContextLabels(S.community.platform);
     $communityLabel.textContent = [S.community.platform, S.community.name].filter(Boolean).join(' · ');
     $communityToggle.classList.add('set');
@@ -106,13 +106,16 @@
     if (PK.initialized) return;
     PK.initialized = true;
     PK.readOnly = data.readOnly;
-    PK.context = data.context;
+    PK.kind = data.kind || "platform";
+    PK.context = {...data.context, live_generation: data.context.live_generation && PK.kind === "platform"};
     PK.csrf = data.csrf;
     document.body.classList.toggle('pk-readonly', PK.readOnly);
     document.getElementById('pk-policy-name').textContent = data.name || 'New policy';
     setCommunity(data.context, data.state?.original?.community_context);
     restore(data.state);
     setStatus(PK.readOnly ? 'Read only' : data.context.live_authoring ? 'Live assistant ready' : 'Configure a backend API key to enable chat');
+    if (PK.kind !== 'platform' && !PK.readOnly) setStatus('Code generation currently supports Slack platform policies. You can still edit this policy’s code.');
+    if (data.context.community?.context_error) setStatus(data.context.community.context_error, true);
     if (!data.state?.form?.blocks?.length && data.hasCode) addAsstBubble('This policy has saved code but no authoring conversation yet. Open Policy details & code to review it.');
     controls();
     parentMessage('initialized');
@@ -142,10 +145,12 @@
   const originalOpenCode = openCodeModal;
   openCodeModal = (script, error) => {
     originalOpenCode(script, error);
-    $codeDeployBtn.hidden = true;
+    $codeDeployBtn.hidden = PK.readOnly;
+    $codeDeployBtn.disabled = !!error || PK.lastArtifact?.status !== "completed";
     let note = document.getElementById('pk-result-note');
     if (!note) { note = document.createElement('p'); note.id = 'pk-result-note'; document.getElementById('code-modal-body').before(note); }
-    note.textContent = 'Generated and tested by the coding agent. This test script is not installed as a PolicyKit policy.';
+    note.textContent = error ? 'Testing did not pass. Review the report in Scenario tests before installing.' : 'Passed PolicyKit runtime scenarios. Not installed until you choose Install.';
+    if (!error && PK.lastArtifact?.result?.capabilities) note.textContent += ' Permissions: ' + PK.lastArtifact.result.capabilities.join(', ') + '.';
   };
   // Fields become read-only for installed policies without changing the original viewing controls.
   if (typeof MutationObserver !== 'undefined') new MutationObserver(() => {
@@ -158,7 +163,8 @@
     PK.generating = true;
     controls();
     try {
-      let run = await request('agent/runs', {mode: 'generate', policy_text: policyText});
+      PK.lastArtifact = null;
+      let run = await request('agent/runs', {mode: 'generate', policy_text: policyText, policy_name: S.lastPolicyName || defaultPolicyName(), policy_kind: PK.kind, authoring: snapshot()});
       PK.lastRunId = run.id;
       const deadline = Date.now() + 700000;
       while (['queued', 'running'].includes(run.status)) {
@@ -170,6 +176,11 @@
       const output = stages.script?.output;
       const revised = stages.revise?.output;
       const script = typeof revised === 'string' ? revised : revised?.final_script || revised?.script || (typeof output === 'string' ? output : output?.script || output?.code || output?.raw_output);
+      PK.lastArtifact = run;
+      if (script) parentMessage('generated', {script, state: snapshot(), name: S.lastPolicyName, description: policyText});
+      const target = run.community_name || PK.context.community?.name || 'this community';
+      $codeDeployBtn.textContent = PK.context.community?.demo ? 'Install in playground' : `Install in ${target}`;
+      document.getElementById('pk-install-note').textContent = `This exact script has been tested in a simulated community. Installing enables it and its scheduled work in ${target}.`;
       return {script: script || '', success: run.status === 'completed', error: run.result?.error || (run.status === 'failed' ? 'The generated script did not pass its tests. Its saved report is available in Scenario tests.' : null)};
     } finally { PK.generating = false; controls(); }
   }
@@ -178,7 +189,14 @@
   window.fetch = async (input, init = {}) => {
     if (typeof input !== 'string' || !['/chat', '/flow', '/resolve_field', '/generate', '/run_pipeline', '/log/annotate', '/deploy_to_policykit'].includes(input)) return nativeFetch(input, init);
     const body = JSON.parse(init.body || '{}');
-    if (input === '/deploy_to_policykit') throw new Error('Installing generated test scripts is not supported.');
+    if (input === '/deploy_to_policykit') {
+      const run = PK.lastArtifact;
+      if (PK.readOnly || !run || run.status !== 'completed' || run.result?.runtime !== 'policykit-script-v2' || run.result?.script !== body.script)
+        throw new Error('Generate and pass the PolicyKit scenarios before installing this script.');
+      const installed = await request(`agent/runs/${run.id}/install`, {confirm: true});
+      parentMessage('installed', {policy_id: installed.policy_id});
+      return new Response(JSON.stringify(installed), {headers: {'Content-Type': 'application/json'}});
+    }
     if (PK.readOnly && input !== '/flow') throw new Error('This policy is read only.');
     let result;
     if (input === '/chat') {

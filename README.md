@@ -27,7 +27,7 @@ and open **http://localhost:5174**. This uses separate container data and leaves
 the native Slack setup on port 5173 available. See the
 [container setup](docs/frontend-backend.md#container-alternative).
 
-Policies now use one complete script and a single `Policy` model. The staged execution engine has been removed; see [script policies and upgrading](docs/script-policies.md) before migrating an existing database.
+Policies now use one complete script and a single `Policy` model. Kevin’s authoring UI now connects to code generation, actual-runtime scenario tests, and explicit installation in Slack. No adjacent sandbox checkout is required. See [the coding-agent workflow](docs/coding-agent.md). The staged execution engine has been removed; see [script policies and upgrading](docs/script-policies.md) before migrating an existing database.
 
 The Pika form-based authoring system has been retired. See [Pika retirement](docs/pika-retirement.md) for the removal scope, migration behavior, and retained policy execution APIs.
 
@@ -40,3 +40,5 @@ admin assets go in ignored `.local/django-static/`; see the
 ## Learn More
 
 You can learn more about PolicyKit and its origins in Elinor Ostrom's framework of commons governance in the PolicyKit team's ACM UIST 2020 [paper](https://policykit.org/static/policyengine/pdf/policykit_uist2020.pdf) and [video](https://vimeo.com/446531759).
+
+The script runtime architecture and migration behavior are described in [docs/runtime-architecture.md](docs/runtime-architecture.md).

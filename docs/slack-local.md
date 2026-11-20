@@ -33,6 +33,43 @@ workspace is not connected, the login page now explains this and highlights
 configuration errors also display a recovery message instead of a silent return
 to the first page. Failed installations do not create partial PolicyKit communities.
 
+## Connected script-policy checkout (November 16, 2026)
+
+The current local tunnel runs `refactor/script-policy-only` from the linked
+worktree `.local/worktrees/script-policy`. Its database is
+`policykit_slack_scripts`, migrated from a copy of `policykit_slack_local`;
+Redis database 2 holds its queues. The original database and original checkout
+remain unchanged. Existing Slack login sessions and integration settings were
+copied; legacy staged rules are archived and inactive in the new database.
+
+From the original repository root, use the ignored launcher for this checkout:
+
+```sh
+.local/script-policy-dev status
+.local/script-policy-dev restart-authoring
+# Full restart when no coding jobs or pending governance work need preserving:
+.local/script-policy-dev restart
+```
+
+This wrapper sets `POLICYKIT_LOCAL_DIR` to the original `.local` directory so the
+new checkout reuses the virtual environment, private configuration and process
+records. Do not run the old checkout’s launcher while this stack is running.
+Do not pass `--profile`: that resets the custom database/queue selection.
+
+The original database dump and profile/process snapshot are under
+`.local/backups/2026-11-16-script-connection/` with private permissions. To roll
+back, stop this stack, restore the saved `profile.json`, and start the original
+checkout with its unchanged `policykit_slack_local` database. Never point the old
+code at the migrated database. The migration archives staged rules but does not
+invent script replacements for them; see [the migration guide](script-policies.md).
+
+A single live Bedrock generation check succeeded using the configured model and
+actual connected channel IDs. All three runtime scenarios passed without a repair.
+The result **Connection check (not installed)** is in Scenario tests. No policy
+was activated and no live Slack message was sent. To try your own policy, use
+Home → Policies → Add, describe it, review/generate, then explicitly install the
+tested script. The bot must be present in the Slack channel you want to test.
+
 ## Start and stop
 
 Prerequisites are the same as [the default local stack](frontend-backend.md), plus
@@ -91,7 +128,7 @@ remain editable for inactive drafts; Constitutional **Add** preselects that type
 Conversation, editable blocks, the overview flow, and step reviews are saved with
 the policy. Start with the example while live conversation is disabled. Saving
 never runs `setup` or installs a policy. Existing policies expose their code and
-governed lifecycle controls under **Code & tests**. Brian's supplied-script runner
+governed lifecycle controls under **Code & tests**. The actual-runtime scenario runner
 remains under **Policy tools → Scenario tests**. See the [authoring notes](frontend-backend.md#policy-authoring).
 
 Community document rows reopen the shared edit dialog. Members has separate

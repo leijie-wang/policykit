@@ -1,58 +1,86 @@
 # Coding agent
 
-This Django app owns the small generation/testing workflow: a user describes a
-policy, the agent produces a script and scenarios, runs them, and can revise the
-script based on failures. Supplied scripts and scenarios work without model calls.
-It does not install policies or govern live community actions.
+The Django app connects Kevin’s authoring interface to complete PolicyKit scripts.
+One requested run generates code and scenarios, tests them in PolicyKit’s actual
+runtime, and optionally makes one repair using the same assertions. Supplied
+scripts and scenarios work without model calls. Installation is a separate,
+explicit administrator action after a passing report.
 
-Paths below are relative to `policykit/coding_agent/`. See also the
-[authoring API adapter](policy-authoring-backend.md).
+## Flow and ownership
 
-## Structure
+1. The authoring API turns the conversation and reviewed blocks into a policy
+   specification. Django supplies the connected Slack workspace, channel IDs and
+   role names; the browser cannot override that identity or submit credentials.
+2. `POST /api/app/agent/runs` saves an `AgentRun` and queues its ID. The dedicated
+   `coding_agent` Celery worker generates against the current runtime manifest.
+3. `runner.py` launches `simulation.py` in a subprocess. It creates a disposable
+   SQLite database from the current Django models and uses the actual script
+   compiler, subscription dispatcher, runs, scoped stores, voting provider and scheduled-callback task. A simulated
+   Slack adapter records messages/actions and reaction state; a virtual clock
+   advances one-shot callbacks. There is no replica engine or `pk-sandbox` import.
+4. The report and exact script are saved with a code hash and runtime fingerprint.
+   Kevin’s code dialog displays the result. Saving a draft does not install it.
+5. `POST /api/app/agent/runs/<id>/install` with `{ "confirm": true }` installs that
+   exact artifact in its original community. It requires administrator access,
+   CSRF, passing scenarios, unchanged runtime/code and the same Slack workspace.
+   Repeated requests return the existing policy. Failed setup rolls back the
+   database; the installation adapter prevents setup from sending Slack messages
+   or moderation actions. Side effects belong in event handlers or callbacks.
+6. Subsequent Slack events and scheduled work use the same PolicyKit runtime,
+   with the real platform adapter. Scenario execution itself never contacts Slack.
 
-- `views.py` / `urls.py`: authenticated, community-scoped APIs, still available at
-  `/api/app/agent/...` for the authoring page and scenario-test tools.
-- `models.py`: durable `AgentRun` inputs, status, and reports. The existing database
-  table is retained to preserve completed run history when moving from `webapi`.
-- `tasks.py`: enqueue after database commit; execute on the `coding_agent` Celery
-  queue. A dedicated worker keeps coding jobs separate from governance tasks.
-- `runner.py`: the boundary for testing/generation implementations and time limits.
-- `brian_adapter.py`: temporary reuse of Brian's `pk-sandbox` pipeline, tested at
-  `6889d02`. This is the only module that imports his replica `policyengine`.
-- `examples/`: supplied scripts and scenarios for local checks.
+Generation currently supports Slack platform policies registered for
+`message_posted` and `member_joined_channel`. Timed votes can read simulated
+reactions. Constitutional policies remain editable as scripts but are outside
+this generated-installation workflow. Installing a new run creates a new policy;
+review existing policies before installing overlapping rules.
 
-Brian's duplicate engine is temporary. The next integration step is to make the
-runner exercise PolicyKit's engine and Kevin's bot-script runtime, with generation
-using their actual API contract. A sandbox report currently demonstrates behavior
-in Brian's replica, not deployment compatibility with PolicyKit. No extra copy of
-the replica's governance models or API server is introduced in this app.
+## Files
 
-## Run
+- `views.py`, `urls.py`: authenticated, community-scoped run/install APIs.
+- `models.py`: durable inputs, reports, captured community context and installation.
+- `tasks.py`: enqueue after commit and consume the dedicated coding queue.
+- `runner.py`: model calls, bounded repair and subprocess execution.
+- `contract.py`: runtime identity, fingerprint and scenario schema.
+- `simulation.py`: actual-runtime rehearsals with simulated platform effects.
+- `context.py`, `installation.py`: connected-community facts and installation adapter.
+- `examples/`: supplied scripts and fixtures; `test_connection.py`: connected tests.
 
-`scripts/dev.py up` starts the worker. To start just the coding worker with the
-same configured Django environment:
+The temporary Brian adapter, replica-engine bind mounts and
+`POLICYKIT_SANDBOX_SOURCE` setting are removed. The adjacent checkout is now a
+reference only. There is no separate agent HTTP server or service token.
 
-```sh
-python -m celery -A policykit worker --pool=solo --loglevel=info -Q coding_agent -n coding_agent@%h
-```
+## Configuration and limits
 
-Set `POLICYKIT_SANDBOX_SOURCE` to the existing `pk-sandbox` checkout. Missing that
-checkout disables this temporary runner; the rest of PolicyKit can still start.
-Enable live generation only with `POLICYKIT_AGENT_LIVE_ENABLED=1` in the backend
-and worker environment. Configure AWS credentials/profile there, optionally
-`AWS_REGION` and `POLICYKIT_AGENT_MODEL`. Browser credentials are rejected.
+`scripts/dev.py up` starts both governance and coding workers. Live generation
+requires `POLICYKIT_AGENT_LIVE_ENABLED=1` and backend provider configuration; see
+[authoring configuration](policy-authoring-backend.md). Opening a policy, saving a
+draft, or loading a sample never makes a model call. One generation may include
+specification generation, code/scenario generation, and at most one code repair.
 
-Each run launches a subprocess. Supplied-script runs receive no provider,
-database, or Slack credentials. The subprocess is a process/import boundary, not
-a security sandbox for hostile Python; Brian's runner uses ordinary `exec`.
+Each rehearsal receives a clean environment without provider, database or Slack
+credentials. Socket connections are disabled, and execution has a 45-second
+limit. RestrictedPython plus a subprocess is not an operating-system sandbox for
+hostile code. This remains a trusted local development workflow. Passing scenarios
+shows the tested behavior; it does not establish the correctness of the governance
+design, Slack permissions, or every possible event.
 
-The separate FastAPI server, internal HTTP client, and service token are removed.
-Finished reports are database records. Failed queue submissions become failed
-runs; interrupted runs time out when polled. No automatic paid retry is performed.
+`contract.py` describes supported event/assertion shapes, and the supplied JSON
+examples show both passing and ignored-message cases. Test scenarios cannot execute
+Python expressions. Timed reaction fixtures must reference the actual simulated
+message ID (`bot-1`, etc.), matching what the script receives from `post_message`.
 
 ## Validation
 
-`python manage.py test coding_agent webapi tests.test_slack_login tests.test_pika_migration --noinput`
-checks queued-job behavior, access boundaries, migration preservation, both supplied
-examples, a failing scenario, and credential filtering. Live model generation is
-backend-configured and covered with mocked execution; it is not called by these tests.
+`python manage.py test tests webapi coding_agent --noinput` checks migrations,
+access boundaries, the supplied examples, timers and message identities, failure
+reports, repair limits, immutable installation and real Slack event routing with
+a simulated adapter. Automated tests mock the model and never send Slack messages.
+Browser tests in `frontend/e2e/policy-authoring.spec.ts` check generation, draft
+saving, explicit installation and disabled installation after failed scenarios.
+
+
+Runtime v2 separates execution status from governance outcomes. Rehearsal and install
+share the tested configuration and requested capabilities. The two-round election
+sample exercises multiple polls in one run. See [the generator contract](generated-policy-api.md)
+for the supported scenario assertions; old `proposal_status` fixtures need rewriting.

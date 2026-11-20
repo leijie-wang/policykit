@@ -46,5 +46,6 @@ For Compose, supply the same values through backend environment configuration.
 No provider credentials are passed to the frontend service.
 
 Tests mock the provider. No paid chat or generation call is required for the
-automated suite. The coding agent's current Brian script format remains distinct
-from PolicyKit's installed-script format; output is reviewable, not auto-installed.
+automated suite. The coding agent generates and tests the actual PolicyKit script
+format. A passing run exposes explicit installation through the scoped run API;
+see [the connected workflow](coding-agent.md). Saving a draft never installs it.

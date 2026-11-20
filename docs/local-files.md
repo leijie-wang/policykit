@@ -12,7 +12,7 @@ The application runs from `frontend/` and `policykit/`. Documentation is under
 | `.claude/` | Private local coding-tool settings, not application code. Not needed by Django; preserved as user configuration. |
 | `policykit/templates/` | Retained standalone error templates; React owns the product pages. Django supplies its admin templates. |
 | `policykit/celerybeat-schedule` | Active scheduler state; do not remove during cleanup. |
-| `../pk-sandbox/` | Still used by the coding-agent adapter. Removing it would disable generation/testing. |
+| `../pk-sandbox/` | Reference checkout only. The app now generates and tests using its own runtime; this checkout is not required. |
 | `../policy-llm/` | Upstream reference for the retained authoring UI; not a separate running service. |
 
 On November 15, 2026, the workspace cleanup removed the unused old `.venv/`, two

@@ -85,7 +85,7 @@ below describe the previous deployment layout. For current local setup, see
 ``docs/frontend-backend.md`` in the repository.
 
 From the repository root, with Python 3.11, Node 22+, PostgreSQL 16/17 and Redis
-installed, and Brian's ``pk-sandbox`` checkout in the adjacent directory:
+installed:
 
 .. code-block:: shell
 
@@ -98,7 +98,7 @@ and scenarios work without AWS or platform credentials. Use
 
 A separate-service Docker Compose configuration is also available with
 ``docker compose up --build``. It is a local development configuration, has no
-public tunnel, and requires the same adjacent Brian checkout. The maintained
+public tunnel. No adjacent agent checkout is required. The maintained
 container instructions and smoke checks are in ``docs/frontend-backend.md``.
 
 Running PolicyKit on a Server

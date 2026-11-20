@@ -23,15 +23,16 @@ is unchanged. `policykit.css` adds integration controls and narrow-screen layout
 - Saves/restores conversation, inline edits, messages, review approvals, and test
   annotations with inactive policies through the React adapter.
 - Derives community identity and roles from the signed-in community. Descriptive
-  context and channel names can be entered for authoring.
+  context remains editable; channel IDs and names come from Slack.
 - Makes no model request when opening a page, restoring a draft, or loading the
   example. Sending chat may request one updated flow projection. Freeform field
   resolution and generation occur only after user input.
 - Preserves Kevin's naming/generation dialog. A confirmed generation converts one
   draft to a specification and submits one coding-agent run; results can involve
-  several model calls for script creation, testing, and revision.
-- Keeps generated Brian test scripts separate from installed PolicyKit scripts.
-  No shared-secret deployment or external Cloud Run proxy is exposed.
+  specification generation, code/scenario generation and at most one repair.
+- Saves generated code into the draft and offers explicit installation only after
+  passing actual-runtime scenarios. The scoped endpoint installs the tested artifact
+  in the named community. No shared-secret deployment or Cloud Run proxy is exposed.
 
 `Runtime.tsx` retains the existing policy lifecycle and local replay controls.
 `model.ts` contains the shared serialized-state types; it does not duplicate the

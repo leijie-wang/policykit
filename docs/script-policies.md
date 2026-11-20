@@ -1,114 +1,101 @@
 # Script policies
 
-`Policy` is the only executable policy model. It owns a complete Python
-`script_code`, name, description, community, kind, action scope, installation
-status, and registered handlers. There are no policy subclasses or executable
-filter/initialize/check/notify/success/fail fields.
+`Policy` is the only executable policy model. It has a complete script,
+configuration, capability grants, and either platform or constitution scope.
+Triggering is described by subscriptions, not a third policy category. The runtime
+contract is `policykit-script-v2`.
 
-## Runtime
-
-1. Save a draft through the React authoring page. Saving does not execute code.
-2. Install explicitly with `install_script_policy` (the deployment API and
-   governed policy changes call it). It runs `setup(ctx)` and persists the
-   handlers registered with `ctx.on(event_name, handler)`. Installation does
-   not itself enable a disabled draft; activation is a separate governed action.
-3. An integration creates an action. Permissions are checked by the existing
-   action layer. `engine.evaluate_action` selects active, installed policies
-   whose kind/action scope and registered event match.
-4. Each matching policy gets a proposal. The dispatcher claims and delivers
-   its initial event once. A handler may call `ctx.approve()` or `ctx.reject()`;
-   returning without either leaves the decision pending.
-5. Later work must be explicit: `ctx.schedule(seconds, function, *arguments)`
-   stores a named callback, its JSON arguments, and its originating proposal.
-   Celery fires it once, with `ctx` as the last argument. It can schedule another
-   callback or decide the original proposal. The old periodic stage checker is
-   gone. Disabling a policy pauses its outstanding callbacks.
-
-`ctx.store` is persistent **policy-wide** state; key it by report/message ID when
-several workflows are active. `handler_registry` describes entry points, not
-workflow progress. Registrations made outside installation are not persisted.
-`ctx.on("*", handler)` receives any eligible event in the policy's action scope.
-The policy kinds (platform, constitution, trigger) remain governance categories;
-they all execute through the same dispatcher.
-
-`SlackPlatformAdapter` belongs to `integrations/slack/`. Platform authentication,
-webhooks, and API calls remain there. Scripts use the runtime's documented
-platform methods. The old injected stage globals (`slack`, `metagov`, `proposal`,
-`PASSED`, etc.) are not part of the script API. See
-[the manifest and API](generated-policy-api.md) for the supported capabilities.
-Integration event delivery remains available, but old stage examples using
-Metagov governance-process globals require explicit adapter work before reuse.
-
-Multiple subscribed policies run independently; this refactor does not define
-a new conflict-resolution rule between their decisions. RestrictedPython remains
-the existing language guard, not process isolation or a CPU timeout. Test scripts
-in the local playground before installing them in a connected community.
-
-## Upgrade from the two-model runtime
-
-The migration sequence is `policyengine.0030`, `constitution.0008`,
-`webapi.0004`, then `policyengine.0031`.
-
-- Existing script policies keep their primary keys, code, enabled/installed
-  state, handlers, stores, scheduled callbacks, proposal links, and authoring
-  state. Existing callback rows have no proposal association because the old
-  schema did not record one; the migration does not guess it.
-- Old staged policies become inactive, uninstalled drafts with the same IDs,
-  names, descriptions, kind and action scope. Their complete old source,
-  variables, bundled-policy links, and pending proposal IDs are copied to
-  `PolicyMigrationArchive`. The archive is data only and cannot execute.
-- Pending staged proposals and staged policy-edit proposals become `cancelled`
-  with an explanation. Completed proposal history stays intact. Existing events
-  are marked delivered so the migration never replays them.
-- `BasePolicy`, `GeneratedPolicy`, old stage columns, and `PolicyVariable` tables
-  are removed, along with the unused action-bundling flag. Historical migration
-  files remain necessary for upgrades.
-- Basic testing/dictator/moderator starter kits now install complete scripts.
-  Disabled democracy/jury templates and the old onboarding voting example were
-  removed rather than translated into unreviewed governance behavior.
-
-Back up the database and test this upgrade against a copy before applying it to
-an existing installation. Pause policy workers during the migration and start
-workers from the new checkout afterward; old workers refer to removed tables
-and tasks. These source-archiving migrations are intentionally irreversible:
-rollback means restoring the old code **and** the database backup.
-
-An existing community needs reviewed script replacements for its staged rules,
-including constitutional rules. Rewriting and enabling those rules is an
-explicit follow-up; the migration does not invent equivalent scripts. To inspect
-one archived source in a Django shell:
+## A workflow
 
 ```python
-from policyengine.models import PolicyMigrationArchive
-archive = PolicyMigrationArchive.objects.get(
-    source_model="policyengine.Policy", source_pk=POLICY_ID,
-)
-archive.data["policy"]
+def setup(ctx):
+    ctx.on("slack.message", begin, where={"data.channel_id": "C_REPORTS"})
+
+def begin(event, ctx):
+    if not event.data.get("text", "").startswith("report:"):
+        return
+    run = ctx.runs.start("Report review")
+    run.state.set("report", event.data["text"])
+    run.on("slack.message", reply,
+           where={"data.thread_id": event.data["message_id"]})
+    run.schedule(3600, remind)
+    ctx.store.increment("reports_received")
+
+def reply(event, ctx):
+    # More complex phase/role/eligibility checks belong here.
+    ctx.run.state.set("last_reply", event.data["text"])
+    if event.data["text"] == "resolved":
+        ctx.run.state.set("outcome", "resolved")
+        ctx.run.complete()
+
+def remind(ctx):
+    ctx.log("Report is still open")
 ```
 
-The refactor was developed in a separate worktree on `refactor/script-policy-only`.
-The original local Slack instance and its database were not migrated.
+Use actual connected channel IDs. `ctx.store` is policy-wide; `run.state` uses the
+same API with a run owner. `ctx.config` is read-only, pinned configuration. State
+values are JSON, and `.increment()` / `.setdefault()` are atomic. Namespace views
+(`ctx.store.namespace("reports")`) stay inside the same owner's scope.
 
-## Validation
+`ctx.on(type, handler, where={...})` registers a policy listener; `run.on(...)`
+registers a run listener. Filters compare scalar values or `{"in": [values]}` on
+`actor_id`, `mode`, `platform_id`, and `data.<field>`. Slack interactions expose
+`data.action_id`, `data.message_id`, and `data.value`. Filters need not express all
+business logic. Repeated registration with identical owner/revision/conditions is
+idempotent; two different runs are two distinct subscriptions.
 
-Run against an isolated PostgreSQL database with model generation disabled:
+Callbacks take saved arguments and `ctx` last. `run.schedule(...)` binds the run;
+`ctx.schedule(...)` uses the current run if one exists. Completing/cancelling a run
+removes its listeners and cancels its pending timers. Pausing preserves both.
+There is no `await`-based suspended execution or implicit periodic check.
 
-```sh
-python manage.py test tests webapi coding_agent
-python manage.py makemigrations policyengine constitution webapi --check --dry-run
-python manage.py export_script_manifest
-cd ../frontend && npm run build
-```
+## Optional voting
 
-`tests.test_policy_migration` creates its own disposable PostgreSQL database and
-migrates populated historical data forward. It covers Pika table retirement,
-policy replacement, pending decisions, script stores/callbacks, authoring drafts,
-and coding-agent history. The test DB user needs database-creation privileges.
-The external installed Metagov package has a pre-existing proxy-model migration
-mismatch; the owned-app migration check above isolates PolicyKit's changes.
+`run.votes.open(channel, title, options, eligible_voters=None)` returns a vote with
+an ID, `.on(handler)`, `.results()`, `.ballots()` and `.close()`. Vote handlers receive
+`vote.changed` or `vote.closed` and the bound `ctx.run`. Fetch that run's poll with
+`ctx.votes.get(event.data["vote_id"])`. Results are counts; thresholds, ties, winners,
+and approvals are script decisions. Multiple votes can coexist in a run.
 
-Verified on this branch: 106 backend tests, including the populated forward
-migration, and 14 browser tests pass. The React production build and owned-app
-migration consistency check pass. No live model calls or Slack mutations were
-used. The Sphinx HTML build was not run; its optional dependencies are not present
-in the local test environment.
+The [two-round election example](../policykit/coding_agent/examples/03-election.json)
+contains a complete script and scenarios. Its primary and final polls use the same
+Slack provider as deployment; simulation replaces only platform transport.
+
+## Permissions and governance requests
+
+Default capabilities allow own-policy/run state, subscriptions, scheduling, platform
+reads/messages and voting. Other operations require an explicit `action:<codename>`
+grant. The coding agent reports literal operation grants for review before install.
+A new revision cannot enlarge its current policy's grants at runtime. No state
+interface accepts another policy ID or offers a query over completed runs.
+
+`ctx.request` exists only for an explicit governed action assigned to this policy.
+Its `.approve()` / `.reject()` decide that action once. These decisions do not
+complete a run. `ctx.approve()` / `.reject()` are compatibility spellings for this
+same request operation, and raise for ordinary observations. To reject a report or
+vote, store that domain outcome in state; to moderate a message, invoke an explicitly
+granted platform operation.
+
+Administrators can read/set authority assignments at
+`GET/PUT /api/app/policies/<id>/authority` with `{"action_types": ["constitution.*"]}`
+or specific qualified names such as `constitution.policykitadduserrole`. Competing
+assignments are rejected instead of resolved by policy order.
+
+## Publishing and migration
+
+Saving a draft never runs code. Installation runs `setup(ctx)` inside a transaction,
+allows registration/state initialization and reads, and rejects external effects.
+An immutable `PolicyRevision` pins code/configuration/grants. The persisted
+`handler_registry` is a compatibility summary; `EventSubscription` drives dispatch.
+
+Migrations `0032`–`0034` preserve stored values and historical proposals. They rename
+policy store rows to scoped `StateEntry`, archive old installation metadata in
+`PolicyMigrationArchive`, map old trigger policies to platform scope, disable old
+installs, and cancel old pending callbacks/proposals. Existing authoring and agent
+records retain their IDs and relations. Back up before applying to a connected
+installation; inspect old scripts and reinstall explicitly. No live Slack migration
+is performed as part of code review/testing.
+
+Tests use `manage.py test tests webapi coding_agent`; migration coverage creates a
+separate PostgreSQL database. See [runtime-architecture.md](runtime-architecture.md)
+for lifecycle, dependency boundaries and execution limits.

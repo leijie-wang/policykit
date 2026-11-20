@@ -12,9 +12,9 @@ flowchart LR
   Django --> DB[(PostgreSQL)]
   Django -->|Queue run ID| Queue[Redis: coding_agent queue]
   Queue --> Agent[Coding-agent Celery worker]
-  Agent --> Brian[Temporary Brian pipeline adapter: subprocess]
+  Agent --> Rehearsal[Actual PolicyKit runtime: simulated Slack]
   Agent --> DB
-  Django --> Kevin[Kevin's deployed policy runtime]
+  Django -->|Explicit tested-script installation| Kevin[PolicyKit script runtime]
   Kevin --> Adapter[Platform adapter]
   Worker[Celery worker and beat] --> DB
   Worker --> Kevin
@@ -81,28 +81,22 @@ creation/editing dialogs, mobile overflow, and navigation using browser-only
 fixtures. `slack-login.spec.ts` checks recovery messages and distinguishes
 installation from sign-in. These tests do not read or modify a real community.
 
-Brian's checkout is reused through `POLICYKIT_SANDBOX_SOURCE`, tested at `6889d02`.
-It has its own module named `policyengine`, so it runs in a separate process from
-Django. The browser cannot submit provider credentials. Agent results are saved
-in Django under their community; another community cannot read them. Runs that
-are interrupted are marked failed after their execution deadline when next polled.
-Queued jobs and inputs are stored in Django; results survive web-server restarts.
-There is no separate agent HTTP service or service token. See the
-[coding-agent app](coding-agent.md) for the temporary runner boundary.
+The coding worker tests complete scripts in the actual PolicyKit runtime with a
+simulated Slack adapter. Inputs, reports and exact tested artifacts are stored in
+Django under their community. Another community cannot read or install them.
+Interrupted runs are marked failed after their execution deadline when polled.
+There is no separate agent HTTP service, replica engine, or adjacent-checkout
+requirement. See the [coding-agent app](coding-agent.md).
 
 ## Start the tested native stack
 
-Prerequisites: Python 3.11, Node 22 or newer, npm, PostgreSQL 16/17 tools, Redis,
-and Brian's `pk-sandbox` repository beside this checkout. On macOS the launcher
+Prerequisites: Python 3.11, Node 22 or newer, npm, PostgreSQL 16/17 tools and Redis. On macOS the launcher
 also searches the Homebrew PostgreSQL paths. No AWS or platform credentials are
 needed for the default playground.
 
 From this repository root:
 
 ```sh
-# Only needed if Brian's checkout is somewhere else:
-export POLICYKIT_SANDBOX_SOURCE=/absolute/path/to/pk-sandbox
-
 python3 scripts/dev.py setup
 python3 scripts/dev.py up
 ```
@@ -152,12 +146,11 @@ stack on the same ports.
 A run is marked failed when any scenario fails. The Report stage can still finish
 and explain the failure; its completion does not mean that the assertions passed.
 
-**The runtimes are not yet interchangeable.** Brian's scenario engine and Kevin's
-installed-script engine use different context/action APIs. This branch deliberately
-has no one-click deployment from Brian's workbench into Kevin's runtime. Installed
-samples exercise Kevin's actual dispatcher with a local adapter; workbench samples
-exercise Brian's actual orchestrator. A passing sandbox report is not evidence that
-a generated script is compatible with PolicyKit's deployment contract.
+Scenario tests and installed policies now use the same script runtime. A passing
+run offers explicit installation of the tested artifact in the named community.
+The adapter supplies simulated Slack effects during tests and real Slack effects
+after installation. A passing report does not establish that Slack permissions or
+all untested policy behavior are correct.
 
 ## Policy authoring
 
@@ -178,9 +171,9 @@ their governed removal/recovery controls and local-demo event replay under Code 
 tests. Existing policies without authoring data open with their code available.
 
 `/workbench` redirects to new policy authoring. The supplied-script runner remains
-under **Policy tools → Scenario tests** (`/tools/scenarios`). Brian's generated
-scripts are test results, not automatically installed PolicyKit scripts. The
-runtime adapter remains separate work. Source provenance and port boundaries are
+under **Policy tools → Scenario tests** (`/tools/scenarios`). Generated scripts
+are tested before an explicit **Install** action. Saving a draft never installs
+it. Generation currently targets Slack platform policies. Source provenance and port boundaries are
 in [the frontend module](policy-authoring-frontend.md) and
 [the Django authoring module](policy-authoring-backend.md).
 
@@ -217,14 +210,13 @@ python3 scripts/dev.py restart-authoring
 
 The agent also accepts IAM environment credentials or `AWS_BEARER_TOKEN_BEDROCK`.
 Keep them in the backend environment; never add them to frontend configuration.
-This enables conversation in Django and Brian's generation/revision path in the coding worker. Live Bedrock
-calls and real provider OAuth have not been exercised in this local validation.
+This enables conversation in Django and generation/revision in the coding worker.
+The test subprocess receives no provider or live-platform credentials.
 
-The service runs trusted development scripts. A timeout and subprocess are not
-isolation against hostile Python: Brian's runner uses ordinary `exec`. This local
-stack and its demo login must not be exposed publicly. Kevin's runtime also retains
-the previously identified sandbox and lifecycle issues; this frontend refactor does
-not establish production readiness.
+The service runs trusted development scripts. RestrictedPython, disabled network
+connections, a timeout and a subprocess do not provide operating-system isolation
+against hostile Python. The demo login must remain private. This local integration
+does not establish production readiness.
 
 ## Validation
 
@@ -232,8 +224,7 @@ With the native stack running:
 
 ```sh
 DJANGO_SETTINGS_MODULE=policykit.local_settings .local/venv/bin/python policykit/manage.py test \
-  coding_agent webapi tests.test_policy_detail tests.test_pika_migration tests.test_engine \
-  tests.test_policy_action_save tests.test_script_runtime tests.test_utilities --noinput
+  tests webapi coding_agent --noinput
 
 cd frontend
 npm run build
@@ -247,16 +238,14 @@ persistence. Browser tests exercise login/navigation, replay, removal/recovery,
 both real scenario examples, failing scenarios and history across reloads. They
 create local proposals and runs. No paid model calls or live platform actions occur.
 
-This is a focused suite, not a claim that all legacy tests pass. Pre-existing
-API-shape expectations, a starter-kit fixture and Metagov plugin schema drift
-remain outside it. Live OAuth credentials and platform callbacks need separate
-integration validation.
+The suite covers the current script-only engine. Live model access and actual
+Slack delivery require separate integration checks; model responses and platform
+effects are simulated in automated tests.
 
 ## Container alternative
 
 `docker-compose.yml` follows the same app boundaries and uses isolated container
-data. Docker Desktop (or Docker Engine with Compose v2) and the adjacent
-`pk-sandbox` checkout are required. No ngrok, Slack credentials, or model calls
+data. Docker Desktop (or Docker Engine with Compose v2) is required. No ngrok, Slack credentials, or model calls
 are needed for this playground.
 
 | Service | Container contents |
@@ -288,8 +277,6 @@ address; see Nginx's [proxy resolver behavior](https://nginx.org/en/docs/http/ng
 To run alongside the native Slack setup, use port 5174 and a distinct project:
 
 ```sh
-# Optional, if Brian's checkout is not beside this repository:
-# export POLICYKIT_SANDBOX_SOURCE=/absolute/path/to/pk-sandbox
 POLICYKIT_HTTP_PORT=5174 docker compose -p policykit-refactored up --build -d --wait
 python3 scripts/docker_smoke.py --url http://localhost:5174
 docker compose -p policykit-refactored logs --tail=50 backend coding_agent
@@ -303,10 +290,8 @@ port is 5173 if `POLICYKIT_HTTP_PORT` is omitted. Pass the same port when runnin
 Named volumes are scoped to the Compose project and survive `down`; the native
 stack's `.local` database is never mounted.
 
-Only `backend` and `coding_agent` mount Brian's `sandboxengine/` and `docs/`
-directories, read-only. Missing source directories cause Compose to fail instead
-of creating empty folders. This remains the temporary adapter described above;
-there is no separate FastAPI agent service or copy of its engine in our image.
+The backend image contains the runtime used for both tests and installation.
+No sibling source mounts or separate FastAPI agent service are required.
 
 Live generation stays disabled unless `POLICYKIT_AGENT_LIVE_ENABLED=1` is set
 before `up`. The Django backend and coding worker receive optional `AWS_ACCESS_KEY_ID`,
@@ -325,7 +310,8 @@ POLICYKIT_TEST_URL=http://localhost:5174 npx playwright test \
   e2e/community-layout.spec.ts e2e/slack-login.spec.ts
 ```
 
-Validated on Docker Desktop 28.0.1 / Compose 2.33.1 on Apple Silicon: both image
+The earlier frontend/backend layout was validated on Docker Desktop 28.0.1 /
+Compose 2.33.1 on Apple Silicon: both image
 builds, fresh startup of all seven services, the smoke check, and all nine browser
 checks passed. Replacing the backend container preserved the three run IDs,
 statuses, and report hashes; the frontend API proxy continued working without a
@@ -334,3 +320,12 @@ frontend restart. Live generation and live Slack OAuth were not exercised in Doc
 This remains a local development setup using Django's development server and
 demo authentication. Production hosting requires separate settings and deployment
 configuration; the old Apache guide does not describe these containers.
+
+
+The runtime now imports the checked-in `vendor/metagov` source. Native Django and
+Celery entry points select that source without replacing packages in another
+worktree's shared virtual environment. Docker copies it into both build and runtime
+stages; requirements use the local package. See `vendor/metagov/UPSTREAM.md` for the
+pinned origin. Existing proposal records are historical; fresh execution uses policy
+runs and explicit action requests. Read [runtime-architecture.md](runtime-architecture.md)
+before migrating an existing connected database.

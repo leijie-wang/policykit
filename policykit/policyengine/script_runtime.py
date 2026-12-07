@@ -291,8 +291,8 @@ def __getattr__(name):
 
 # ActionType codename <-> the event name generated scripts use. Not an invented
 # convention: "member_joined_channel" appears verbatim in real generated
-# scripts and matches how integrations/slack/utils.py already maps that Slack
-# event to SlackJoinConversation; "message_posted" matches the sandbox's docs.
+# scripts, and matched how the retired staged mapper named that Slack event;
+# "message_posted" matches the sandbox's docs.
 # action attribute -> event.data key, for whichever of these an action has.
 _EVENT_DATA_ATTRS = (("text", "text"), ("channel", "channel_id"))
 

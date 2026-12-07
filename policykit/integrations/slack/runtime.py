@@ -114,11 +114,12 @@ class SlackPlatformAdapter(PlatformAdapter):
         # Slack accepts a channel ID or a user ID here, so this operation
         # supports both channel messages and direct messages.
         #
-        # _make_generic_api_call() itself is what records the call via
-        # LogAPICall: is_policykit_action() matches incoming Slack events
-        # against recent LogAPICalls by text, which is what stops a message
-        # this policy just posted from coming back as an event and
-        # re-triggering it.
+        # NOTE: nothing here stops this message from coming back as an event.
+        # Slack will deliver it, and the engine will offer it to every matching
+        # subscription -- including the policy that just posted it. A script
+        # must reject its own output itself, by checking event.data["bot_id"].
+        # Omitting that check is an infinite loop. (The retired staged engine
+        # guessed at this by matching LogAPICall text within 2 seconds.)
         response = (
             self.slack._make_generic_api_call(
                 "chat.postMessage", {"channel": target_id, "text": text}

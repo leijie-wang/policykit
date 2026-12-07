@@ -129,8 +129,11 @@ class SlackCommunity(CommunityPlatform):
         """
         cleaned = {k: v for k, v in values.items() if v is not None} if values else {}
 
-        # Use LogAPICall so the API call is recorded in the database. This gets used by the `is_policykit_action` helper to determine,
-        # in the next few seconds when we receive an event, that this call was initiated by PolicyKIt- NOT a user- so we shouldn't govern it.
+        # LogAPICall records every outbound call. The retired staged engine used
+        # that record to guess, by matching text within 2 seconds, whether an
+        # inbound event was its own doing. The script engine does not: scripts
+        # check Slack's authoritative `bot_id` instead. The record is kept for
+        # audit and for the legacy action path.
         return LogAPICall.make_api_call(self, values={"method_name": method, **cleaned}, call=method)
 
     def make_call(self, method_name, values={}, action=None, method=None):

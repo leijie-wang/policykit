@@ -17,9 +17,19 @@
       "description": "End execution. Store approval, winners, or other outcomes in state first."
     },
     {
+      "name": "run.get_vote",
+      "signature": "run.get_vote(vote_id)",
+      "description": "Access a vote belonging to this run."
+    },
+    {
       "name": "run.on",
       "signature": "run.on(event_type, handler, where=None)",
       "description": "Listen only for this run; ctx.run will be bound when the handler executes."
+    },
+    {
+      "name": "run.open_vote",
+      "signature": "run.open_vote(target, title, options=None, ballot='one', scale=5, eligible_voters=None)",
+      "description": "Open a vote belonging to this run."
     },
     {
       "name": "run.pause",
@@ -33,7 +43,7 @@
     },
     {
       "name": "run.schedule",
-      "signature": "run.schedule(delay_seconds, func, *args)",
+      "signature": "run.schedule(delay_seconds, handler)",
       "description": "Schedule a callback bound to this run and its pinned revision."
     },
     {
@@ -49,16 +59,6 @@
   ],
   "vote_methods": [
     {
-      "name": "ctx.votes.get",
-      "signature": "ctx.votes.get(vote_id)",
-      "description": "Access a vote owned by this policy and this run (if one is bound)."
-    },
-    {
-      "name": "ctx.votes.open",
-      "signature": "ctx.votes.open(target, title, options=None, eligible_voters=None)",
-      "description": "Open one independent choice vote. None means all workspace members may vote."
-    },
-    {
       "name": "vote.ballots",
       "signature": "vote.ballots()",
       "description": ""
@@ -70,8 +70,8 @@
     },
     {
       "name": "vote.on",
-      "signature": "vote.on(handler, event_type='vote.changed')",
-      "description": ""
+      "signature": "vote.on(event_type, handler)",
+      "description": "Listen to this vote. Same argument order as ctx.on and run.on."
     },
     {
       "name": "vote.results",
@@ -94,9 +94,9 @@
   "run_properties": [
     "id",
     "status",
-    "state",
-    "votes"
+    "state"
   ],
+  "conventions": "One shape for everything. Every handler takes exactly (event, ctx), including timer callbacks, whose event is the occurrence they were scheduled from or None. A function handed to the engine is always the `handler` argument. Listener calls are (event_type, handler, where) in that order: ctx.on, run.on, vote.on. Things the policy DOES are flat verbs on ctx -- post_message, create_channel, open_vote, get_vote, schedule, on. Things it reads or holds are namespaces -- ctx.store, ctx.config, ctx.run, ctx.runs, ctx.request. A key/value call takes `key` first. Call everything with keyword arguments.",
   "vote_properties": [
     "id",
     "status"
@@ -151,6 +151,11 @@
       "description": ""
     },
     {
+      "name": "ctx.get_vote",
+      "signature": "ctx.get_vote(vote_id)",
+      "description": "Access a vote owned by this policy, and by this run when one is bound."
+    },
+    {
       "name": "ctx.log",
       "signature": "ctx.log(message, level='info')",
       "description": ""
@@ -171,6 +176,11 @@
       "description": "Register a conservative subscription. Complex validation stays in the handler."
     },
     {
+      "name": "ctx.open_vote",
+      "signature": "ctx.open_vote(target, title, options=None, ballot='one', scale=5, eligible_voters=None)",
+      "description": "Open a vote. ballot=\"one\" is a single choice, \"score\" a 1..scale rating. A flat verb, like post_message and create_channel, because this DOES something. The old ctx.votes read like a collection of every vote the policy ever held, and it never was one."
+    },
+    {
       "name": "ctx.post_message",
       "signature": "ctx.post_message(target_id, text)",
       "description": ""
@@ -182,8 +192,8 @@
     },
     {
       "name": "ctx.schedule",
-      "signature": "ctx.schedule(delay_seconds, func, *args)",
-      "description": "One durable callback; it receives ctx last, with the same run and revision."
+      "signature": "ctx.schedule(delay_seconds, handler)",
+      "description": "One durable callback, called with (event, ctx) like every handler. There are deliberately no saved arguments. They used to exist, and they gave callbacks a different signature from event handlers for the sake of data that belongs in run state anyway -- state survives restarts, is readable afterwards, and is already where the rest of the process keeps what it knows."
     },
     {
       "name": "ctx.store.append",

@@ -19,11 +19,26 @@ class VotingProvider:
 
 
 def tally(vote):
-    counts = {option: 0 for option in vote.options}
+    """Raw numbers per option. No pass/fail, no majority, no winner.
+
+    For a "one" ballot this counts voters; for a "score" ballot it sums the
+    numbers they gave. Both return the same shape, so a policy that reads
+    results() does not have to care which kind of vote it opened -- but what
+    the numbers MEAN is the policy's business, and summing scores is not the
+    only sensible reading of them. vote.ballots() returns the raw ballots for
+    a policy that wants to compute its own.
+    """
+    totals = {option: 0 for option in vote.options}
     for ballot in vote.ballots.all():
-        if ballot.value in counts:
-            counts[ballot.value] += 1
-    return counts
+        if vote.ballot == Vote.SCORE:
+            if not isinstance(ballot.value, dict):
+                continue
+            for option, score in ballot.value.items():
+                if option in totals and type(score) in (int, float):
+                    totals[option] += score
+        elif ballot.value in totals:
+            totals[ballot.value] += 1
+    return totals
 
 
 class VoteHandle:
@@ -48,7 +63,8 @@ class VoteHandle:
         self._vote.refresh_from_db(fields=["status"])
         return self._vote.status
 
-    def on(self, handler, event_type="vote.changed"):
+    def on(self, event_type, handler):
+        """Listen to this vote. Same argument order as ctx.on and run.on."""
         if event_type not in ("vote.changed", "vote.closed"):
             raise ValueError("Voting events are vote.changed or vote.closed")
         return self._ctx.on(event_type, handler, where={"data.vote_id": self.id})
@@ -62,10 +78,27 @@ class Voting:
     def __init__(self, ctx):
         self._ctx = ctx
 
-    def open(self, target, title, options=None, eligible_voters=None):
-        """Open one independent choice vote. None means all workspace members may vote."""
+    def open(
+        self,
+        target,
+        title,
+        options=None,
+        ballot=Vote.ONE,
+        scale=5,
+        eligible_voters=None,
+    ):
+        """Open one vote. eligible_voters=None means every workspace member may vote.
+
+        ballot="one" asks for a single choice; ballot="score" asks each voter
+        for a number from 1 to `scale` for every option, which is how a
+        ranking or a rating is expressed.
+        """
         self._ctx._effect("voting")
         options = options if options is not None else ["yes", "no"]
+        if ballot not in (Vote.ONE, Vote.SCORE):
+            raise ValueError('ballot is "one" (a single choice) or "score"')
+        if ballot == Vote.SCORE and (type(scale) is not int or not 2 <= scale <= 10):
+            raise ValueError("A scored vote needs a scale of 2-10")
         if (
             not isinstance(options, list)
             or not 2 <= len(options) <= 20
@@ -91,6 +124,8 @@ class Voting:
             provider=provider.name,
             title=title,
             options=options,
+            ballot=ballot,
+            scale=scale if ballot == Vote.SCORE else None,
             eligible_voters=eligible_voters,
             platform=getattr(self._ctx._platform, "community_platform", None),
         )
@@ -99,7 +134,11 @@ class Voting:
         return VoteHandle(self._ctx, vote)
 
     def get(self, vote_id):
-        """Access a vote owned by this policy and this run (if one is bound)."""
+        """Access a vote owned by this policy, and by this run when one is bound.
+
+        The scoping is in the query below, not in the name: inside a run
+        delivery this can only reach that run's votes.
+        """
         self._ctx._require("voting")
         try:
             vote = Vote.objects.get(
@@ -145,6 +184,8 @@ def record_ballot(vote, voter, value):
         return False
     if vote.eligible_voters is not None and voter not in vote.eligible_voters:
         return False
+    if vote.ballot == Vote.SCORE:
+        return _record_scores(vote, voter, value)
     if value not in vote.options:
         return False
     row, created = Ballot.objects.get_or_create(
@@ -155,6 +196,35 @@ def record_ballot(vote, voter, value):
     if not created:
         row.value = value
         row.save(update_fields=["value", "updated_at"])
+    return True
+
+
+def _record_scores(vote, voter, value):
+    """Merge scores into this voter's ballot, rather than replacing it.
+
+    A scored ballot arrives one option at a time -- a person clicks "ana: 4",
+    then "ben: 2" -- so each click has to add to what they already said. A
+    platform that could submit a whole ballot at once sends the whole dict and
+    this still does the right thing.
+    """
+    if not isinstance(value, dict) or not value:
+        return False
+    for option, score in value.items():
+        if option not in vote.options:
+            return False
+        if type(score) is not int or not 1 <= score <= (vote.scale or 5):
+            return False
+    row, created = Ballot.objects.get_or_create(
+        vote=vote, voter=voter, defaults={"value": dict(value)}
+    )
+    if created:
+        return True
+    merged = dict(row.value if isinstance(row.value, dict) else {})
+    merged.update(value)
+    if merged == row.value:
+        return False
+    row.value = merged
+    row.save(update_fields=["value", "updated_at"])
     return True
 
 

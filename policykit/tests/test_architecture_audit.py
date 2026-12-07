@@ -65,7 +65,7 @@ class RuntimeBoundaryTests(TestCase):
             community=self.slack.community, team_id="OTHER_WORKSPACE", community_name="Other"
         )
         policy = self.install(
-            'def setup(ctx): pass\ndef remind(ctx):\n    ctx.post_message("C1", "Reminder")'
+            'def setup(ctx): pass\ndef remind(event, ctx):\n    ctx.post_message("C1", "Reminder")'
         )
         origin = record_event(self.slack.community, "slack.message", {}, platform=self.slack)
         ctx = PolicyRuntimeContext(policy, event=origin)
@@ -118,7 +118,7 @@ def reply(event, ctx):
         self.assertTrue(report["all_passed"], report)
 
     def test_timer_only_automation_can_be_rehearsed(self):
-        script = 'def setup(ctx):\n    ctx.schedule(5, remind)\ndef remind(ctx):\n    ctx.post_message("C1", "Reminder")'
+        script = 'def setup(ctx):\n    ctx.schedule(5, remind)\ndef remind(event, ctx):\n    ctx.post_message("C1", "Reminder")'
         report = rehearse(script, [self.scenario(assertions=[
             {"type": "message_count", "expected": {"channel_id": "C1", "contains": "Reminder", "count": 1}},
         ])])
@@ -138,7 +138,7 @@ class VotingDeliveryTests(TestCase):
         adapter = SlackPlatformAdapter(self.slack.community)
         install_script_policy(self.policy, platform=adapter)
         ctx = PolicyRuntimeContext(self.policy, platform=adapter)
-        vote = ctx.votes.open("C1", "Choose", ["a", "b"])
+        vote = ctx.open_vote(target="C1", title="Choose", options=["a", "b"])
         self.vote = Vote.objects.get(pk=vote.id)
 
     def cast(self, value, timestamp):
@@ -164,8 +164,8 @@ class VotingDeliveryTests(TestCase):
         self.policy.script_code += '\ndef closed(event, ctx):\n    ctx.store.set("closed", True)'
         install_script_policy(self.policy, platform=SlackPlatformAdapter(self.slack.community), force=True)
         ctx = PolicyRuntimeContext(self.policy, platform=SlackPlatformAdapter(self.slack.community))
-        vote = ctx.votes.get(str(self.vote.pk))
-        vote.on("closed", event_type="vote.closed")
+        vote = ctx.get_vote(str(self.vote.pk))
+        vote.on(event_type="vote.closed", handler="closed")
         with patch.object(SlackVotingProvider, "update", side_effect=RuntimeError("Slack unavailable")):
             vote.close()
         self.assertEqual(vote.status, "closed")
@@ -180,16 +180,16 @@ def setup(ctx):
 def begin(event, ctx):
     run = ctx.runs.start(label="In flight")
     run.state.set(key="stage", value="midway")
-    run.votes.open(target="C1", title="Adopt?", options=["yes", "no"])
+    run.open_vote(target="C1", title="Adopt?", options=["yes", "no"])
     run.on(event_type="slack.message", handler=later, where={"data.thread_id": "t1"})
-    run.schedule(delay_seconds=600, func=wake)
+    run.schedule(delay_seconds=600, handler=wake)
 
 
 def later(event, ctx):
     pass
 
 
-def wake(ctx):
+def wake(event, ctx):
     pass
 """
 

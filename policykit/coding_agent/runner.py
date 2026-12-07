@@ -83,12 +83,17 @@ DOES NOT EXIST. ctx.execute_action takes a codename string and named parameters.
 Events are observations; never approve/reject an observed event. A script explicitly
 starts a workflow with run = ctx.runs.start(label). Use run.state for case data,
 ctx.store for deliberately shared policy data, and ctx.config for read-only settings.
-run.on(type, handler, where={"data.thread_id": ...}) binds future handlers to ctx.run.
-run.schedule(delay, callback, *args) pins callbacks to that run. Complete it with
-ctx.run.complete(). Domain outcomes (approved, rejected, winners) belong in run.state.
-Callbacks are one-shot and use (*arguments, ctx). ctx.votes and run.votes offer independent
-choice polls; vote.on(handler) registers vote.changed for that poll. Count results in the
-handler and explicitly close the vote. There is no past-run search API.
+run.on(event_type, handler, where={"data.thread_id": ...}) binds future handlers to ctx.run.
+run.schedule(delay_seconds, handler) pins a one-shot callback to that run. Complete it
+with ctx.run.complete(). Domain outcomes (approved, rejected, winners) belong in run.state.
+EVERY handler takes exactly (event, ctx) -- event handlers, vote handlers and timer
+callbacks alike. A timer's event is the occurrence it was scheduled from, or None.
+ctx.schedule takes no saved arguments; put what a callback needs in run.state.
+ctx.open_vote(...) / run.open_vote(...) open a vote and ctx.get_vote(vote_id) reads one;
+ballot="one" is a single choice and ballot="score" asks each voter for 1..scale per
+option. vote.on(event_type, handler) subscribes to vote.changed or vote.closed for that
+vote. vote.results() returns raw numbers with no majority rule; count in the handler and
+close the vote explicitly. There is no past-run search API.
 setup(ctx) may register handlers and read channels, but must not send messages or
 perform moderation during installation. Use manifest event names and preliminary where
 filters, then keep complex validation in handlers. Use literal operation names for grants.

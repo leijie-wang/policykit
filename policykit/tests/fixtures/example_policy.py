@@ -11,9 +11,10 @@
 #     ctx.schedule(48 * 3600, make_evaluator(proposal_id))
 #
 # -- which cannot be persisted, since only a function NAME survives until the
-# call is due. Rewritten to pass the top-level function directly with the
-# captured id as a plain argument. Everything else is as generated, including
-# the redundant `import datetime` (datetime is already provided to scripts).
+# call is due. Rewritten to take the standard (event, ctx) arguments and find
+# its proposal from the message that opened it, which this script already
+# indexes by timestamp. Everything else is as generated, including the
+# redundant `import datetime` (datetime is already provided to scripts).
 def setup(ctx):
     for ch in ctx.get_channels():
         if ch.name == "social":
@@ -78,14 +79,21 @@ def handle_proposal_message(event, ctx):
     proposal_data["voting_message_timestamp"] = voting_msg_ts
     save_proposal(proposal_data, ctx)
 
-    ctx.schedule(48 * 3600, evaluate_proposal_vote, proposal_id)
+    ctx.schedule(48 * 3600, evaluate_proposal_vote)
 
 
-def evaluate_proposal_vote(proposal_id, ctx):
-    proposals = ctx.store.get("proposals") or {}
-    proposal = proposals.get(proposal_id)
+def evaluate_proposal_vote(event, ctx):
+    # The callback's event is the message that opened this proposal, so the
+    # proposal is found exactly the way a reaction finds it -- by that
+    # message's timestamp. Nothing has to be threaded through the scheduler.
+    proposal = (
+        get_proposal_by_message_timestamp(event.data.get("timestamp"), ctx)
+        if event
+        else None
+    )
     if not proposal or proposal.get("status") != "open":
         return
+    proposal_id = proposal["id"]
     counts = get_proposal_vote_counts(proposal_id, ctx)
     thumbs_up = counts["thumbs_up"]
     thumbs_down = counts["thumbs_down"]

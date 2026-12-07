@@ -145,7 +145,7 @@ def receive(event, ctx):
 def start(event, ctx):
     run = ctx.runs.start()
     run.schedule(0, finish)
-def finish(ctx):
+def finish(event, ctx):
     ctx.run.state.set("version", 1)
     ctx.run.complete()
 """
@@ -173,7 +173,7 @@ def finish(ctx):
 
     def test_paused_runs_keep_timers_until_resumed(self):
         p = self.install(
-            'def setup(ctx): pass\ndef tick(ctx):\n    ctx.run.state.increment("ticks")'
+            'def setup(ctx): pass\ndef tick(event, ctx):\n    ctx.run.state.increment("ticks")'
         )
         ctx = PolicyRuntimeContext(p, platform=self.adapter)
         run = ctx.runs.start()

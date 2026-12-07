@@ -64,10 +64,98 @@ class VotingFeatureTests(TestCase):
         }
         handle_interaction(self.slack, data, actor)
 
+    def score(self, vote, actor, option, value):
+        """Press one score button, the way a real voter does -- one at a time."""
+        index = vote.options.index(option)
+        self.cast(
+            vote,
+            actor,
+            f"{index}:{value}",
+            actions=[
+                {
+                    "action_id": f"{PREFIX}{vote.pk}.{index}.{value}",
+                    "value": f"{index}:{value}",
+                    "action_ts": str(time.time_ns()),
+                }
+            ],
+        )
+
+    def test_a_scored_ballot_is_one_value_per_option_built_up_click_by_click(self):
+        """The one shape the retired engine had that today's single choice cannot express.
+
+        SelectVote stored a candidate AND an option per row. This is that,
+        generalised: each voter gives every option a number, and a ranking is
+        just a particular reading of those numbers.
+        """
+        run = self.ctx.runs.start("Budget")
+        handle = run.open_vote(
+            target="C1",
+            title="Rate each proposal",
+            options=["parks", "roads", "library"],
+            ballot="score",
+            scale=5,
+        )
+        vote = Vote.objects.get(pk=handle.id)
+        self.assertEqual(vote.ballot, "score")
+        self.assertEqual(vote.scale, 5)
+
+        self.score(vote, "U1", "parks", 5)
+        self.score(vote, "U1", "roads", 1)
+        self.score(vote, "U2", "parks", 3)
+        self.score(vote, "U2", "library", 4)
+
+        # One ballot per voter, holding a value per option: the later clicks
+        # added to the ballot instead of replacing it.
+        self.assertEqual(vote.ballots.count(), 2)
+        self.assertEqual(
+            Ballot.objects.get(vote=vote, voter="U1").value,
+            {"parks": 5, "roads": 1},
+        )
+        # results() sums; what the sums MEAN is the policy's decision.
+        self.assertEqual(tally(vote), {"parks": 8, "roads": 1, "library": 4})
+
+    def test_a_scored_ballot_rejects_values_off_the_scale(self):
+        run = self.ctx.runs.start("Budget")
+        handle = run.open_vote(
+            target="C1", title="Rate", options=["a", "b"], ballot="score", scale=3
+        )
+        vote = Vote.objects.get(pk=handle.id)
+        from policyengine.features.voting import record_ballot
+
+        self.assertFalse(record_ballot(vote, "U1", {"a": 9}))
+        self.assertFalse(record_ballot(vote, "U1", {"nope": 2}))
+        self.assertFalse(record_ballot(vote, "U1", "a"))
+        self.assertTrue(record_ballot(vote, "U1", {"a": 3}))
+        self.assertEqual(vote.ballots.count(), 1)
+
+    def test_a_scored_vote_renders_a_button_row_for_every_option(self):
+        run = self.ctx.runs.start("Budget")
+        run.open_vote(
+            target="C1", title="Rate", options=["a", "b"], ballot="score", scale=4
+        )
+        blocks = self.last_blocks()
+        rows = [b for b in blocks if b["type"] == "actions"]
+        self.assertEqual(len(rows), 2)                       # one row per option
+        self.assertEqual([len(r["elements"]) for r in rows], [4, 4])
+        self.assertEqual(
+            [e["value"] for e in rows[0]["elements"]],
+            ["0:1", "0:2", "0:3", "0:4"],
+        )
+
+    def test_a_single_choice_vote_is_unchanged(self):
+        run = self.ctx.runs.start("Adopt")
+        handle = run.open_vote(target="C1", title="Adopt?", options=["yes", "no"])
+        vote = Vote.objects.get(pk=handle.id)
+        self.assertEqual(vote.ballot, "one")
+        self.assertIsNone(vote.scale)
+        self.cast(vote, "U1", "yes")
+        self.assertEqual(tally(vote), {"yes": 1, "no": 0})
+
     def test_multiple_votes_and_changed_ballot_are_independent(self):
         run = self.ctx.runs.start("Election")
-        first = run.votes.open("C1", "Primary", ["a", "b"], ["U1", "U2"])
-        second = run.votes.open("C1", "Final", ["a", "b"])
+        first = run.open_vote(target="C1", title="Primary", options=["a", "b"],
+                                 eligible_voters=["U1", "U2"])
+        second = run.open_vote(target="C1", title="Final", options=["a", "b"])
         v1, v2 = Vote.objects.get(pk=first.id), Vote.objects.get(pk=second.id)
         self.cast(v1, "U1", "a")
         self.cast(v1, "U1", "b")
@@ -88,27 +176,27 @@ class VotingFeatureTests(TestCase):
 
     def test_vote_binding_and_owner_prevent_cross_case_access(self):
         run = self.ctx.runs.start()
-        handle = run.votes.open("C1", "Approve?")
+        handle = run.open_vote(target="C1", title="Approve?")
         v = Vote.objects.get(pk=handle.id)
         self.cast(v, "U1", "yes", message_id="wrong")
         self.cast(v, "U1", "yes", channel_id="wrong")
         self.assertFalse(v.ballots.exists())
         with self.assertRaises(ValueError):
-            self.ctx.votes.get(handle.id)
+            self.ctx.get_vote(handle.id)
         other = self.ctx.runs.start()
         with self.assertRaises(ValueError):
-            other.votes.get(handle.id)
+            other.get_vote(handle.id)
 
     def test_vote_event_continues_the_same_run(self):
         self.p.script_code = """def setup(ctx):
     ctx.on("slack.message", start)
 def start(event, ctx):
     run = ctx.runs.start("Election")
-    vote = run.votes.open("C1", "Choose", ["a", "b"])
+    vote = run.open_vote(target="C1", title="Choose", options=["a", "b"])
     run.state.set("vote_id", vote.id)
-    vote.on(changed)
+    vote.on(event_type="vote.changed", handler=changed)
 def changed(event, ctx):
-    vote = ctx.votes.get(event.data["vote_id"])
+    vote = ctx.get_vote(event.data["vote_id"])
     if sum(vote.results().values()) >= 2:
         ctx.run.state.set("winner", "a" if vote.results()["a"] > vote.results()["b"] else "b")
         vote.close()
@@ -138,7 +226,7 @@ def changed(event, ctx):
             script_code='def setup(ctx):\n    ctx.on("vote.changed", spy)\ndef spy(event, ctx):\n    ctx.store.set("seen", event.data["vote_id"])',
         )
         install_script_policy(other, platform=self.adapter)
-        handle = self.ctx.votes.open("C1", "Private vote")
+        handle = self.ctx.open_vote(target="C1", title="Private vote")
         self.cast(Vote.objects.get(pk=handle.id), "U1", "yes")
         self.assertIsNone(StateStore(other).get("seen"))
 
@@ -147,7 +235,7 @@ def changed(event, ctx):
         so a bare list of blocks arrives as a Python repr and Slack answers
         invalid_blocks_format. Every block payload must be a JSON string."""
         run = self.ctx.runs.start("Adoption")
-        handle = run.votes.open("C1", "Adopt?", ["yes", "no"])
+        handle = run.open_vote(target="C1", title="Adopt?", options=["yes", "no"])
         self.cast(Vote.objects.get(pk=handle.id), "U1", "yes")
 
         payloads = [

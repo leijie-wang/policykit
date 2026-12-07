@@ -304,13 +304,22 @@ def simulate(script, scenarios, configuration=None):
                                     "created_at"
                                 )
                             )[data.get("vote", 0)]
+                            # A scored ballot presses one (option, score)
+                            # button, so the fixture names both and the
+                            # provider packs them exactly as Slack would.
+                            if "score" in data:
+                                position = vote.options.index(data["value"])
+                                suffix = f"{position}.{data['score']}"
+                                pressed = f"{position}:{data['score']}"
+                            else:
+                                suffix, pressed = "0", data["value"]
                             payload = {
                                 **vote.binding,
                                 "event_id": f"fixture-{index}",
                                 "actions": [
                                     {
-                                        "action_id": PREFIX + str(vote.pk) + ".0",
-                                        "value": data["value"],
+                                        "action_id": f"{PREFIX}{vote.pk}.{suffix}",
+                                        "value": pressed,
                                         "action_ts": str(index),
                                     }
                                 ],

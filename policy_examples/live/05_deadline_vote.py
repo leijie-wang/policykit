@@ -35,29 +35,29 @@ def start(event, ctx):
     threshold = int(ctx.config.get("threshold", 2))
     run = ctx.runs.start(label="Vote with a deadline")
     run.state.set(key="channel", value=event.data["channel_id"])
-    vote = run.votes.open(
+    vote = run.open_vote(
         target=event.data["channel_id"],
         title=f"Deadline vote: approve? ({threshold} to decide, {seconds}s limit)",
         options=["approve", "reject"],
         eligible_voters=None,
     )
     run.state.set(key="vote_id", value=vote.id)
-    vote.on(handler=changed, event_type="vote.changed")
-    run.schedule(delay_seconds=seconds, func=deadline)
+    vote.on(event_type="vote.changed", handler=changed)
+    run.schedule(delay_seconds=seconds, handler=deadline)
 
 
 def changed(event, ctx):
-    vote = ctx.votes.get(vote_id=event.data["vote_id"])
+    vote = ctx.get_vote(vote_id=event.data["vote_id"])
     counts = vote.results()
     if sum(counts.values()) < int(ctx.config.get("threshold", 2)):
         return
     finish_vote(ctx=ctx, vote=vote, reason="threshold")
 
 
-def deadline(ctx):
+def deadline(event, ctx):
     if ctx.run.status != "active":
         return
-    vote = ctx.votes.get(vote_id=ctx.run.state.get(key="vote_id"))
+    vote = ctx.get_vote(vote_id=ctx.run.state.get(key="vote_id"))
     finish_vote(ctx=ctx, vote=vote, reason="deadline")
 
 

@@ -155,11 +155,13 @@ class ProposalFlowTests(ScriptRuntimeTestCase):
         self.assertIn("New Channel Proposal", posts[0]["text"])
         self.assertIn("#design", posts[0]["text"])
 
-        # Scheduled as data: a top-level name plus JSON args. Nothing here
-        # could have come from a closure.
+        # Scheduled as data: a top-level name and the occurrence it came
+        # from. Nothing here could have come from a closure, and there are no
+        # saved arguments to go stale -- the callback re-reads its proposal
+        # from the event's own message timestamp.
         self.assertEqual(row.function_name, "evaluate_proposal_vote")
-        self.assertEqual(len(row.args), 1)
-        self.assertTrue(row.args[0].startswith("proposal_"))
+        self.assertEqual(row.args, [])
+        self.assertIsNotNone(row.event_id)
         self.assertIsNone(row.fired_at)
         delay = row.run_at - timezone.now()
         self.assertGreater(delay.total_seconds(), 47 * 3600)
@@ -242,7 +244,7 @@ class ProposalFlowTests(ScriptRuntimeTestCase):
         self.assertEqual(len(self.platform.posts_to("C_ANN")), 1)
 
     def test_failing_callback_is_marked_fired_and_records_the_error(self):
-        self.policy.script_code += '\ndef broken(ctx):\n    raise ValueError("callback failed")\n'
+        self.policy.script_code += '\ndef broken(event, ctx):\n    raise ValueError("callback failed")\n'
         self.policy.save()
         row = self.install_and_propose()
         row.function_name = "broken"
@@ -260,11 +262,22 @@ class ProposalFlowTests(ScriptRuntimeTestCase):
 
 
 class ScheduleContractTests(ScriptRuntimeTestCase):
-    def schedule_with(self, body):
+    def schedule_with(self, body, revision=False):
         policy = Policy.objects.create(
             kind="platform", name="schedule contract", community=self.community, script_code=body
         )
-        ctx = script_runtime.PolicyRuntimeContext(policy, platform=self.platform)
+        pinned = None
+        if revision:
+            # Arity is checked against the pinned code, so a test about the
+            # handler's signature needs a revision to check against.
+            from policyengine.models import PolicyRevision
+
+            pinned = PolicyRevision.objects.create(
+                policy=policy, number=1, script_code=body
+            )
+        ctx = script_runtime.PolicyRuntimeContext(
+            policy, platform=self.platform, revision=pinned
+        )
         script_runtime.execute_policy_script(body, "setup", ctx)
 
     def test_closure_is_rejected_with_a_pointed_message(self):
@@ -275,7 +288,7 @@ class ScheduleContractTests(ScriptRuntimeTestCase):
             "    pass\n"
             "def setup(ctx):\n"
             "    def make_evaluator(pid):\n"
-            "        def evaluate_later(ctx):\n"
+            "        def evaluate_later(event, ctx):\n"
             "            tally(pid, ctx)\n"
             "        return evaluate_later\n"
             "    ctx.schedule(60, make_evaluator('p1'))\n"
@@ -289,7 +302,7 @@ class ScheduleContractTests(ScriptRuntimeTestCase):
     def test_nested_function_is_rejected_even_without_captures(self):
         body = (
             "def setup(ctx):\n"
-            "    def inner(ctx):\n"
+            "    def inner(event, ctx):\n"
             "        pass\n"
             "    ctx.schedule(60, inner)\n"
         )
@@ -298,33 +311,49 @@ class ScheduleContractTests(ScriptRuntimeTestCase):
         self.assertIn("inside another function", str(cm.exception))
 
     def test_lambda_is_rejected(self):
-        body = "def setup(ctx):\n    ctx.schedule(60, lambda ctx: None)\n"
+        body = "def setup(ctx):\n    ctx.schedule(60, lambda event, ctx: None)\n"
         with self.assertRaises(PolicyScriptError) as cm:
             self.schedule_with(body)
         self.assertIn("lambda", str(cm.exception))
 
-    def test_non_serializable_argument_is_rejected(self):
-        body = (
-            "def tally(thing, ctx):\n"
-            "    pass\n"
-            "def setup(ctx):\n"
-            "    ctx.schedule(60, tally, {1, 2, 3})\n"
-        )
-        with self.assertRaises(PolicyScriptError) as cm:
-            self.schedule_with(body)
-        self.assertIn("JSON-serialisable", str(cm.exception))
+    def test_schedule_takes_no_saved_arguments(self):
+        """One handler shape means a callback cannot be handed extra data.
 
-    def test_top_level_function_is_accepted(self):
+        Saved arguments gave callbacks a different signature from event
+        handlers, for the sake of data that belongs in run state anyway.
+        """
         body = (
-            "def tally(proposal_id, ctx):\n"
+            "def tally(event, ctx):\n"
             "    pass\n"
             "def setup(ctx):\n"
             "    ctx.schedule(60, tally, 'p1')\n"
         )
+        with self.assertRaises(TypeError):
+            self.schedule_with(body)
+
+    def test_top_level_function_is_accepted(self):
+        body = (
+            "def tally(event, ctx):\n"
+            "    pass\n"
+            "def setup(ctx):\n"
+            "    ctx.schedule(60, tally)\n"
+        )
         self.schedule_with(body)
         row = ScheduledCallback.objects.latest("pk")
         self.assertEqual(row.function_name, "tally")
-        self.assertEqual(row.args, ["p1"])
+        self.assertEqual(row.args, [])
+
+    def test_a_handler_with_the_wrong_signature_is_rejected_at_registration(self):
+        """Arity is checked where the mistake is, not two days later."""
+        body = (
+            "def tally(ctx):\n"
+            "    pass\n"
+            "def setup(ctx):\n"
+            "    ctx.schedule(60, tally)\n"
+        )
+        with self.assertRaises(PolicyScriptError) as cm:
+            self.schedule_with(body, revision=True)
+        self.assertIn("every handler takes two", str(cm.exception))
 
 
 class EventShapeTests(ScriptRuntimeTestCase):

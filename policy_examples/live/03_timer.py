@@ -39,10 +39,10 @@ def start(event, ctx):
         target_id=event.data["channel_id"],
         text=f"Timer started. Back in {seconds}s.",
     )
-    run.schedule(delay_seconds=seconds, func=follow_up)
+    run.schedule(delay_seconds=seconds, handler=follow_up)
 
 
-def follow_up(ctx):
+def follow_up(event, ctx):
     channel = ctx.run.state.get(key="channel")
     who = ctx.run.state.get(key="asked_by")
     ctx.post_message(

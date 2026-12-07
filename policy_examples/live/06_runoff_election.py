@@ -70,7 +70,7 @@ def open_round(ctx, run, number, options):
     belong to this election and die with it. There is no separate run per
     round, so nothing has to be correlated afterwards.
     """
-    vote = run.votes.open(
+    vote = run.open_vote(
         target=run.state.get(key="channel"),
         title=f"Round {number}: {', '.join(options)}",
         options=options,
@@ -78,8 +78,8 @@ def open_round(ctx, run, number, options):
     )
     run.state.set(key="round", value=number)
     run.state.set(key="vote_id", value=vote.id)
-    vote.on(handler=ballot_cast, event_type="vote.changed")
-    run.schedule(delay_seconds=round_seconds(ctx), func=round_deadline)
+    vote.on(event_type="vote.changed", handler=ballot_cast)
+    run.schedule(delay_seconds=round_seconds(ctx), handler=round_deadline)
     return vote
 
 
@@ -103,7 +103,7 @@ def ballot_cast(event, ctx):
     # state is the only thing that says which round is current.
     if event.data["vote_id"] != ctx.run.state.get(key="vote_id"):
         return
-    vote = ctx.votes.get(vote_id=event.data["vote_id"])
+    vote = ctx.get_vote(vote_id=event.data["vote_id"])
     counts = vote.results()
     cast = sum(counts.values())
     if cast == 0:
@@ -118,10 +118,10 @@ def ballot_cast(event, ctx):
     return
 
 
-def round_deadline(ctx):
+def round_deadline(event, ctx):
     if ctx.run.status != "active":
         return
-    vote = ctx.votes.get(vote_id=ctx.run.state.get(key="vote_id"))
+    vote = ctx.get_vote(vote_id=ctx.run.state.get(key="vote_id"))
     counts = vote.results()
     vote.close()
     cast = sum(counts.values())
@@ -156,7 +156,7 @@ def round_deadline(ctx):
 
 
 def declare(ctx, winner, reason):
-    ctx.votes.get(vote_id=ctx.run.state.get(key="vote_id")).close()
+    ctx.get_vote(vote_id=ctx.run.state.get(key="vote_id")).close()
     ctx.run.state.set(key="outcome", value=winner)
     ctx.post_message(
         target_id=ctx.run.state.get(key="channel"),

@@ -107,14 +107,14 @@ def open_case(event, ctx):
     # Stage 1 of the intake form is a vote with exactly one eligible voter.
     # The voting feature already does buttons, eligibility and one-ballot-per
     # -person, so a single-respondent form needs no separate question feature.
-    category = run.votes.open(
+    category = run.open_vote(
         target=case["id"],
         title=f"Case {number}: what kind of problem is this?",
         options=list(ctx.config.get("categories", CATEGORIES)),
         eligible_voters=[reporter],
     )
     run.state.set(key="category_vote", value=category.id)
-    category.on(handler=on_category)
+    category.on(event_type="vote.changed", handler=on_category)
 
     # The conversation itself: everything either side says in the case channel
     # is kept with the case. Two listeners, not one, because the moderators'
@@ -145,7 +145,7 @@ def open_case(event, ctx):
 
 def on_category(event, ctx):
     """The reporter picked a category. The event carries ids, so re-read it."""
-    vote = ctx.votes.get(vote_id=event.data["vote_id"])
+    vote = ctx.get_vote(vote_id=event.data["vote_id"])
     chosen = [option for option, count in vote.results().items() if count]
     if not chosen:
         return
@@ -201,14 +201,14 @@ def start_deliberation(ctx):
         + (f" ({', '.join(prior['categories'])})" if prior["categories"] else "")
         + "\nDiscuss here, then vote. The reporter cannot see this channel.",
     )
-    decision = run.votes.open(
+    decision = run.open_vote(
         target=run.state.get(key="mods_channel"),
         title=f"Case {number}: decision",
         options=list(ctx.config.get("decisions", DECISIONS)),
         eligible_voters=moderators,
     )
     run.state.set(key="decision_vote", value=decision.id)
-    decision.on(handler=on_decision)
+    decision.on(event_type="vote.changed", handler=on_decision)
 
 
 def on_mod_message(event, ctx):
@@ -224,7 +224,7 @@ def on_mod_message(event, ctx):
 # --------------------------------------------------------------------------
 
 def on_decision(event, ctx):
-    vote = ctx.votes.get(vote_id=event.data["vote_id"])
+    vote = ctx.get_vote(vote_id=event.data["vote_id"])
     results = vote.results()
     cast = sum(results.values())
     electorate = len(ctx.run.state.get(key="moderators"))

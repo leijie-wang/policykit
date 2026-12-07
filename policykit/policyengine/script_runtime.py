@@ -75,6 +75,21 @@ def script_functions(script_code):
     )
 
 
+@lru_cache(maxsize=128)
+def script_signatures(script_code):
+    """{name: [parameter names]} for the script's top-level functions.
+
+    Used to reject a handler with the wrong arity at install time rather than
+    at fire time. Every handler in this runtime takes (event, ctx) -- there is
+    one shape, so there is one thing to check.
+    """
+    return {
+        node.name: [arg.arg for arg in node.args.args]
+        for node in ast.parse(script_code).body
+        if isinstance(node, ast.FunctionDef)
+    }
+
+
 def execute_policy_script(script_code, func_name, *args, **kwargs):
     """Compile one complete script with shared globals and call its entry point."""
     namespace = build_script_namespace()
@@ -456,10 +471,20 @@ def build_manifest(adapter_cls=None):
         },
         "run_methods": _describe_methods(RunHandle, "run.")
         + _describe_methods(RunAccess, "ctx.runs."),
-        "vote_methods": _describe_methods(Voting, "ctx.votes.")
-        + _describe_methods(VoteHandle, "vote."),
+        "vote_methods": _describe_methods(VoteHandle, "vote."),
         "request_methods": _describe_methods(RequestHandle, "ctx.request."),
-        "run_properties": ["id", "status", "state", "votes"],
+        "run_properties": ["id", "status", "state"],
+        "conventions": (
+            "One shape for everything. Every handler takes exactly (event, ctx), "
+            "including timer callbacks, whose event is the occurrence they were "
+            "scheduled from or None. A function handed to the engine is always the "
+            "`handler` argument. Listener calls are (event_type, handler, where) in "
+            "that order: ctx.on, run.on, vote.on. Things the policy DOES are flat "
+            "verbs on ctx -- post_message, create_channel, open_vote, get_vote, "
+            "schedule, on. Things it reads or holds are namespaces -- ctx.store, "
+            "ctx.config, ctx.run, ctx.runs, ctx.request. A key/value call takes "
+            "`key` first. Call everything with keyword arguments."
+        ),
         "vote_properties": ["id", "status"],
         "routing": (
             "where filters on actor_id/mode/platform_id/data.<field>, one operator "
@@ -685,21 +710,30 @@ def run_scheduled_callback(row, platform=None):
         platform=platform,
         revision=row.revision,
         run=row.run,
-        event=row.run.trigger_event if row.run_id else None,
+        event=row.event or (row.run.trigger_event if row.run_id else None),
         request=row.request,
     )
     common = dict(
         handler=row.function_name,
         revision=row.revision,
         run=row.run,
-        event=row.run.trigger_event if row.run_id else None,
-        detail={"scheduled_for": row.run_at.isoformat(), "args": row.args or []},
+        event=row.event or (row.run.trigger_event if row.run_id else None),
+        detail={"scheduled_for": row.run_at.isoformat()},
     )
     clock = diagnostics.timed()
     try:
         with transaction.atomic(), clock:
+            # (event, ctx), the same as an event handler: the occurrence this
+            # callback was scheduled from, or the run's trigger if it predates
+            # the event link, or None.
+            from policyengine.events import public_event
+
+            occurrence = common["event"]
             result = execute_policy_script(
-                row.revision.script_code, row.function_name, *(row.args or []), ctx
+                row.revision.script_code,
+                row.function_name,
+                public_event(occurrence) if occurrence else None,
+                ctx,
             )
     except Exception as exc:
         # Recorded outside the rolled-back transaction, with the policy's own

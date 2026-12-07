@@ -29,9 +29,28 @@ class RunHandle:
             self._ctx._policy, self._run, require=self._context()._require
         )
 
-    @property
-    def votes(self):
-        return self._context().votes
+    def open_vote(
+        self,
+        target,
+        title,
+        options=None,
+        ballot="one",
+        scale=5,
+        eligible_voters=None,
+    ):
+        """Open a vote belonging to this run."""
+        return self._context().open_vote(
+            target=target,
+            title=title,
+            options=options,
+            ballot=ballot,
+            scale=scale,
+            eligible_voters=eligible_voters,
+        )
+
+    def get_vote(self, vote_id):
+        """Access a vote belonging to this run."""
+        return self._context().get_vote(vote_id)
 
     def _context(self):
         return PolicyRuntimeContext(
@@ -48,9 +67,9 @@ class RunHandle:
         """Listen only for this run; ctx.run will be bound when the handler executes."""
         return self._context().on(event_type, handler, where)
 
-    def schedule(self, delay_seconds, func, *args):
+    def schedule(self, delay_seconds, handler):
         """Schedule a callback bound to this run and its pinned revision."""
-        return self._context().schedule(delay_seconds, func, *args)
+        return self._context().schedule(delay_seconds, handler)
 
     @transaction.atomic
     def _transition(self, status):
@@ -183,10 +202,29 @@ class PolicyRuntimeContext:
         self.scheduled_rows = []
 
     def _validate_function(self, name):
-        from policyengine.script_runtime import script_functions, PolicyScriptError
+        """The handler exists, and has the one signature every handler has.
 
-        if self._revision and name not in script_functions(self._revision.script_code):
+        Checked here, at registration, so a wrong signature is an install
+        error naming the function rather than a TypeError two days later when
+        a timer fires.
+        """
+        from policyengine.script_runtime import (
+            script_signatures,
+            PolicyScriptError,
+        )
+
+        if not self._revision:
+            return
+        signatures = script_signatures(self._revision.script_code)
+        if name not in signatures:
             raise PolicyScriptError(f"No top-level function '{name}' in this revision")
+        if len(signatures[name]) != 2:
+            raise PolicyScriptError(
+                f"Handler '{name}' takes "
+                f"{len(signatures[name])} argument(s); every handler takes two, "
+                f"(event, ctx). A timer's event is the occurrence it was "
+                f"scheduled from, or None."
+            )
 
     def _require(self, capability):
         allowed = set(
@@ -234,11 +272,37 @@ class PolicyRuntimeContext:
             else None
         )
 
-    @property
-    def votes(self):
+    def open_vote(
+        self,
+        target,
+        title,
+        options=None,
+        ballot="one",
+        scale=5,
+        eligible_voters=None,
+    ):
+        """Open a vote. ballot="one" is a single choice, "score" a 1..scale rating.
+
+        A flat verb, like post_message and create_channel, because this DOES
+        something. The old ctx.votes read like a collection of every vote the
+        policy ever held, and it never was one.
+        """
         from policyengine.features.voting import Voting
 
-        return Voting(self)
+        return Voting(self).open(
+            target=target,
+            title=title,
+            options=options,
+            ballot=ballot,
+            scale=scale,
+            eligible_voters=eligible_voters,
+        )
+
+    def get_vote(self, vote_id):
+        """Access a vote owned by this policy, and by this run when one is bound."""
+        from policyengine.features.voting import Voting
+
+        return Voting(self).get(vote_id)
 
     def now(self):
         return self._now() if callable(self._now) else self._now or timezone.now()
@@ -332,32 +396,34 @@ class PolicyRuntimeContext:
             pk=subscription_id, policy=self._policy, run=self._run
         ).update(active=False)
 
-    def schedule(self, delay_seconds, func, *args):
-        """One durable callback; it receives ctx last, with the same run and revision."""
+    def schedule(self, delay_seconds, handler):
+        """One durable callback, called with (event, ctx) like every handler.
+
+        There are deliberately no saved arguments. They used to exist, and
+        they gave callbacks a different signature from event handlers for the
+        sake of data that belongs in run state anyway -- state survives
+        restarts, is readable afterwards, and is already where the rest of the
+        process keeps what it knows.
+        """
         self._require("schedule")
         from policyengine.script_runtime import _require_top_level_function
 
-        name = _require_top_level_function(func, "ctx.schedule")
+        name = _require_top_level_function(handler, "ctx.schedule")
         self._validate_function(name)
         delay = float(delay_seconds)
         if not math.isfinite(delay) or delay < 0:
             raise ValueError("Delay must be a finite, nonnegative number of seconds")
-        try:
-            saved_args = json_copy(list(args))
-        except (TypeError, ValueError) as exc:
-            from policyengine.script_runtime import PolicyScriptError
-
-            raise PolicyScriptError(
-                f"Callback arguments must be JSON-serialisable: {exc}"
-            ) from exc
         row = ScheduledCallback.objects.create(
             policy=self._policy,
             revision=self._revision,
             run=self._run,
             request=self._request,
+            # The occurrence that led here, so the callback's `event` argument
+            # means something instead of being None by construction.
+            event=self._event,
             run_at=self.now() + datetime.timedelta(seconds=delay),
             function_name=name,
-            args=saved_args,
+            args=[],
         )
         self.scheduled_rows.append(row)
         return str(row.pk)

@@ -87,7 +87,7 @@ class ScriptEngineTests(TestCase):
 def start(event, ctx):
     run = ctx.runs.start("Decision")
     run.schedule(0, finish)
-def finish(ctx):
+def finish(event, ctx):
     ctx.request.approve()
     ctx.run.state.set("outcome", "approved")
     ctx.run.complete()

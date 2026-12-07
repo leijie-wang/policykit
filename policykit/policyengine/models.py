@@ -684,11 +684,15 @@ class ScheduledCallback(models.Model):
     revision = models.ForeignKey("PolicyRevision", models.PROTECT, null=True)
     run = models.ForeignKey("PolicyRun", models.CASCADE, null=True, related_name="callbacks")
     request = models.ForeignKey("ActionRequest", models.SET_NULL, null=True)
+    # The occurrence this callback was scheduled from, so that every handler
+    # in the system can take the same (event, ctx) arguments.
+    event = models.ForeignKey("PolicyEvent", models.SET_NULL, null=True)
     cancelled_at = models.DateTimeField(null=True)
     # Historical callback link; new callbacks use run/request.
     legacy_proposal = models.ForeignKey("policyengine.Proposal", models.SET_NULL, null=True, blank=True, db_column="proposal_id")
     run_at = models.DateTimeField()
     function_name = models.CharField(max_length=255)
+    # Retained for archived rows only; ctx.schedule() takes no arguments now.
     args = models.JSONField(default=list)
     fired_at = models.DateTimeField(null=True, blank=True)
     """Set when the poller has claimed and run this row. Null means still due."""

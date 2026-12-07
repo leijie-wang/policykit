@@ -23,47 +23,82 @@ class SlackVotingProvider(VotingProvider):
         self.slack = slack
 
     def blocks(self, vote):
-        counts = tally(vote)
+        totals = tally(vote)
         blocks = [
-            {"type": "section", "text": {"type": "plain_text", "text": vote.title}}
-        ]
-        blocks.append(
+            {"type": "section", "text": {"type": "plain_text", "text": vote.title}},
             {
                 "type": "context",
                 "elements": [
                     {
                         "type": "plain_text",
                         "text": " · ".join(
-                            f"{option}: {counts[option]}" for option in vote.options
+                            f"{option}: {totals[option]}" for option in vote.options
                         ),
                     }
                 ],
-            }
-        )
-        if vote.status == "open":
-            # Slack allows 25 elements per action block; the contract permits at most 20.
-            blocks.append(
-                {
-                    "type": "actions",
-                    "elements": [
-                        {
-                            "type": "button",
-                            "action_id": PREFIX + str(vote.pk) + "." + str(index),
-                            "text": {"type": "plain_text", "text": option},
-                            "value": option,
-                        }
-                        for index, option in enumerate(vote.options)
-                    ],
-                }
-            )
-        else:
+            },
+        ]
+        if vote.status != "open":
             blocks.append(
                 {
                     "type": "context",
                     "elements": [{"type": "plain_text", "text": "Voting closed"}],
                 }
             )
+        elif vote.ballot == Vote.SCORE:
+            blocks += self._score_blocks(vote)
+        else:
+            # Slack allows 25 elements per action block; the contract permits at most 20.
+            blocks.append(
+                {
+                    "type": "actions",
+                    "elements": [
+                        self._button(vote, index, option, option)
+                        for index, option in enumerate(vote.options)
+                    ],
+                }
+            )
         return blocks
+
+    def _score_blocks(self, vote):
+        """One row of 1..scale buttons per option.
+
+        A scored ballot is built one click at a time, because that is all a
+        Slack button can say. The feature merges each click into the voter's
+        existing ballot, so "ana: 4" then "ben: 2" is one ballot, not two.
+        """
+        scale = vote.scale or 5
+        blocks = []
+        for index, option in enumerate(vote.options):
+            blocks.append(
+                {
+                    "type": "section",
+                    "text": {"type": "plain_text", "text": option},
+                }
+            )
+            blocks.append(
+                {
+                    "type": "actions",
+                    "elements": [
+                        self._button(
+                            vote,
+                            f"{index}.{score}",
+                            str(score),
+                            f"{index}:{score}",
+                        )
+                        for score in range(1, scale + 1)
+                    ],
+                }
+            )
+        return blocks
+
+    def _button(self, vote, suffix, label, value):
+        return {
+            "type": "button",
+            "action_id": f"{PREFIX}{vote.pk}.{suffix}",
+            "text": {"type": "plain_text", "text": label},
+            "value": value,
+        }
 
     def open(self, vote, target):
         result = self.slack._make_generic_api_call(
@@ -90,6 +125,25 @@ class SlackVotingProvider(VotingProvider):
                 "blocks": json.dumps(self.blocks(vote)),
             },
         )
+
+
+def ballot_value(vote, raw):
+    """Turn one button's value into the ballot the feature stores.
+
+    A single-choice button carries its option. A score button carries
+    "<option index>:<score>", because a Slack button value is one string --
+    decoded here, so the platform-independent feature never has to know how
+    this platform packs two values into one.
+    """
+    if vote.ballot != Vote.SCORE or not isinstance(raw, str) or ":" not in raw:
+        return raw
+    index, _, score = raw.partition(":")
+    if not index.isdigit() or not score.isdigit():
+        return raw
+    position = int(index)
+    if position >= len(vote.options):
+        return raw
+    return {vote.options[position]: int(score)}
 
 
 def handle_interaction(slack, data, actor_id):
@@ -120,7 +174,7 @@ def handle_interaction(slack, data, actor_id):
                 community=slack.community, source_id=source_id
             ).exists():
                 continue
-            if record_ballot(vote, actor_id, action.get("value")):
+            if record_ballot(vote, actor_id, ballot_value(vote, action.get("value"))):
                 emit_vote_event(
                     vote, "vote.changed", actor_id=actor_id, source_id=source_id,
                 )

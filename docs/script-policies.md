@@ -68,11 +68,32 @@ There is no `await`-based suspended execution or implicit periodic check.
 
 ## Optional voting
 
-`run.votes.open(channel, title, options, eligible_voters=None)` returns a vote with
-an ID, `.on(handler)`, `.results()`, `.ballots()` and `.close()`. Vote handlers receive
-`vote.changed` or `vote.closed` and the bound `ctx.run`. Fetch that run's poll with
-`ctx.votes.get(event.data["vote_id"])`. Results are counts; thresholds, ties, winners,
-and approvals are script decisions. Multiple votes can coexist in a run.
+`run.open_vote(target=, title=, options=, ballot=, scale=, eligible_voters=None)`
+returns a vote with an `id`, `.on(event_type=, handler=)`, `.results()`, `.ballots()`
+and `.close()`. Vote handlers receive `vote.changed` or `vote.closed` with the bound
+`ctx.run`; the event carries **only ids, not the tally**, so a handler re-reads
+`ctx.get_vote(vote_id=event.data["vote_id"]).results()` rather than trusting a number
+that was true when the event was queued. Results are raw numbers; thresholds, ties,
+winners and approvals are script decisions. Several votes can coexist in one run --
+that is how a multi-round election stays one run.
+
+There are **two ballot shapes, not four**. The retired engine had `SelectVote`,
+`BooleanVote`, `ChoiceVote` and `NumberVote`; three of those are the same shape.
+`BooleanVote` is a choice between two options, `ChoiceVote` a choice among several,
+and `NumberVote` one number with no options to attach it to. Only `SelectVote` was
+structurally different -- it stored a candidate *and* an option per row, i.e. a value
+for each option.
+
+| `ballot` | one person's ballot | `Ballot.value` | `results()` |
+|---|---|---|---|
+| `"one"` (default) | picks one option | the option | voters per option |
+| `"score"` | gives each option 1..`scale` | `{option: number}` | sum per option |
+
+A scored ballot is built one click at a time, because that is all a Slack button can
+say, and each click merges into the voter's existing ballot. Ranking is `"score"` read
+as a ranking: the engine sums, and Borda, range voting and "highest average" are all
+readings of the same numbers, which is the policy's choice to make. `vote.ballots()`
+returns the raw ballots for a policy that wants to compute its own.
 
 The [two-round election example](../policykit/coding_agent/examples/03-election.json)
 contains a complete script and scenarios. Its primary and final polls use the same
@@ -97,6 +118,43 @@ Administrators can read/set authority assignments at
 `GET/PUT /api/app/policies/<id>/authority` with `{"action_types": ["constitution.*"]}`
 or specific qualified names such as `constitution.policykitadduserrole`. Competing
 assignments are rejected instead of resolved by policy order.
+
+## How a policy is written: one shape
+
+These rules exist so that a reader of any policy already knows what they are
+looking at, and so that the coding agent has one pattern to follow rather than
+a history to remember. They are enforced where enforcement is cheap, and
+documented in the runtime manifest under `conventions`.
+
+**Every handler takes exactly `(event, ctx)`.** Event handlers, vote handlers
+and timer callbacks alike. A timer's `event` is the occurrence it was scheduled
+from -- `ctx.schedule()` records it -- or `None` when there was none. Arity is
+checked at registration, so a wrong signature is an install error naming the
+function, not a `TypeError` when the timer fires two days later.
+
+`ctx.schedule()` therefore takes **no saved arguments**. They used to exist,
+and they were the only reason callbacks had a different signature, for the sake
+of data that belongs in `run.state` anyway -- state survives restarts, is
+readable afterwards, and is already where the rest of the process keeps what it
+knows.
+
+**A function handed to the engine is always the `handler` argument**, never
+`func` or `callback`.
+
+**Listener calls are `(event_type, handler, where)`, in that order** -- `ctx.on`,
+`run.on`, `vote.on`. The same three things always read the same way round.
+
+**Things the policy DOES are flat verbs on `ctx`:** `post_message`,
+`create_channel`, `open_vote`, `get_vote`, `schedule`, `on`, `execute_action`.
+**Things it reads or holds are namespaces:** `ctx.store`, `ctx.config`,
+`ctx.run`, `ctx.runs`, `ctx.request`. This is why `ctx.votes.open()` is now
+`ctx.open_vote()`: the old name read as a collection of every vote the policy
+ever held, and it never was one -- it was a verb wearing a noun's clothes.
+
+**A key/value call takes `key` first**, and **everything is called with keyword
+arguments.** The second rule is not pedantry: adding `ballot` to `open_vote`
+silently changed the meaning of every positional call that passed
+`eligible_voters` fourth.
 
 ## Diagnostics: reading a failure
 

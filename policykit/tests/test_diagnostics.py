@@ -36,10 +36,10 @@ FAILING_TIMER = '''def setup(ctx):
 
 def begin(event, ctx):
     run = ctx.runs.start("timed")
-    run.schedule(delay_seconds=1, func=finish)
+    run.schedule(delay_seconds=1, handler=finish)
 
 
-def finish(ctx):
+def finish(event, ctx):
     ctx.run.state.set("done", ctx.missing_attribute())
 '''
 

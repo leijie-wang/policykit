@@ -29,17 +29,17 @@ def start(event, ctx):
         return
     run = ctx.runs.start(label="Single-voter decision")
     run.state.set(key="channel", value=event.data["channel_id"])
-    vote = run.votes.open(
+    vote = run.open_vote(
         target=event.data["channel_id"],
         title="Adopt the proposal?",
         options=["yes", "no"],
         eligible_voters=None,  # None means every workspace member may vote
     )
-    vote.on(handler=changed, event_type="vote.changed")
+    vote.on(event_type="vote.changed", handler=changed)
 
 
 def changed(event, ctx):
-    vote = ctx.votes.get(vote_id=event.data["vote_id"])
+    vote = ctx.get_vote(vote_id=event.data["vote_id"])
     counts = vote.results()
     if sum(counts.values()) < int(ctx.config.get("threshold", 1)):
         return

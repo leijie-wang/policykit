@@ -22,6 +22,11 @@ def normalize_event(event_type, data):
         value.update(message_id=timestamp, timestamp=timestamp)
     if value.get("thread_ts"):
         value["thread_id"] = value["thread_ts"]
+    # Say what the platform means, once, here. Slack signals "a bot wrote
+    # this" by setting bot_id, or by a bot_message subtype -- both are Slack
+    # trivia, and a policy that has to know them is a policy that can get
+    # them wrong. The engine turns this into event.author; see events.py.
+    value["is_bot"] = bool(value.get("bot_id")) or value.get("subtype") == "bot_message"
     value["scope"] = "platform"
     return value
 

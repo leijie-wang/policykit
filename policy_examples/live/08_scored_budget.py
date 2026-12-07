@@ -28,8 +28,9 @@ def setup(ctx):
         where={
             "data.channel_id": "__CHANNEL__",
             "data.text": {"iprefix": "pk budget"},
-            "data.bot_id": {"exists": False},
-            "actor_id": {"not": ""},
+            # One condition instead of two: not a bot (so this policy never
+            # answers its own output) and not a system event.
+            "author": "member",
         },
     )
 
@@ -41,7 +42,7 @@ def start(event, ctx):
     if len(items) < 2:
         return
     seconds = int(ctx.config.get("deadline_seconds", 30))
-    run = ctx.runs.start(label="Budget rating")
+    run = ctx.start_run(label="Budget rating")
     run.state.set(key="channel", value=event.data["channel_id"])
     vote = run.open_vote(
         target=event.data["channel_id"],

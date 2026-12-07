@@ -45,16 +45,6 @@
       "name": "run.schedule",
       "signature": "run.schedule(delay_seconds, handler)",
       "description": "Schedule a callback bound to this run and its pinned revision."
-    },
-    {
-      "name": "ctx.runs.get",
-      "signature": "ctx.runs.get(run_id)",
-      "description": "Reopen an owned active/paused run by an explicitly stored ID. No history search."
-    },
-    {
-      "name": "ctx.runs.start",
-      "signature": "ctx.runs.start(label='', state=None)",
-      "description": "Explicitly create a workflow; ignored events need not create a run."
     }
   ],
   "vote_methods": [
@@ -101,7 +91,7 @@
     "id",
     "status"
   ],
-  "routing": "where filters on actor_id/mode/platform_id/data.<field>, one operator per field: a scalar for equality, {'in': [...]}, {'not': value or [values]}, {'prefix': text}, {'contains': text}, {'exists': bool}. Text comparison is case-sensitive. Use {'data.bot_id': {'exists': False}} to ignore the bot's own messages. No regex or numeric comparison: anything else stays in the handler. Run listeners bind ctx.run.",
+  "routing": "where filters on author/actor_id/mode/platform_id/data.<field>, one operator per field: a scalar for equality, {'in': [...]}, {'not': value or [values]}, {'prefix': text}, {'iprefix': text}, {'contains': text}, {'icontains': text}, {'exists': bool}. Text comparison is case-sensitive unless the operator starts with i. Use {'author': 'member'} to hear only identified community members -- that is how a policy avoids answering its own messages, and it replaces the older bot_id/actor_id pair. 'bot' is any app including this policy's own output; 'system' is an occurrence with no actor. No regex or numeric comparison: anything else stays in the handler. Run listeners bind ctx.run.",
   "platform": "slack",
   "diagnostics": "The engine records every attempt to run this script -- install, event handler and timer -- with the traceback through the script's own lines, and records any subscription that was one filter condition away from firing. Read them with GET agent/diagnostics or `manage.py policy_diagnostics --failures`. A rehearsal report carries the same records as scenario.diagnostics and scenario.near_misses. Do not add logging to make a failure visible; ctx.log() is for what only the policy knows.",
   "ctx_methods": [
@@ -146,6 +136,11 @@
       "description": ""
     },
     {
+      "name": "ctx.get_run",
+      "signature": "ctx.get_run(run_id)",
+      "description": "Reopen an owned active/paused run by an ID the policy stored itself."
+    },
+    {
       "name": "ctx.get_user",
       "signature": "ctx.get_user(user_id)",
       "description": ""
@@ -182,8 +177,8 @@
     },
     {
       "name": "ctx.post_message",
-      "signature": "ctx.post_message(target_id, text)",
-      "description": ""
+      "signature": "ctx.post_message(target_id, text, blocks=None)",
+      "description": "Post to a channel or a person. `text` is required; `blocks` are optional. `text` is the notification and the fallback, so it must stand alone -- structured blocks are an improvement for people reading the channel, not a replacement for the line that reaches a phone."
     },
     {
       "name": "ctx.reject",
@@ -194,6 +189,11 @@
       "name": "ctx.schedule",
       "signature": "ctx.schedule(delay_seconds, handler)",
       "description": "One durable callback, called with (event, ctx) like every handler. There are deliberately no saved arguments. They used to exist, and they gave callbacks a different signature from event handlers for the sake of data that belongs in run state anyway -- state survives restarts, is readable afterwards, and is already where the rest of the process keeps what it knows."
+    },
+    {
+      "name": "ctx.start_run",
+      "signature": "ctx.start_run(label='', state=None)",
+      "description": "Begin one governance process and return its handle. A flat verb, not ctx.runs.start: `ctx.run` (the run this delivery belongs to) and `ctx.runs` (the thing that makes runs) were two different kinds of object one letter apart, which is a trap. Now there is exactly one noun called run -- ctx.run -- and starting one is a verb like every other thing a policy does."
     },
     {
       "name": "ctx.store.append",
@@ -246,6 +246,7 @@
     "type",
     "data",
     "actor_id",
+    "author",
     "timestamp",
     "mode",
     "platform_id"

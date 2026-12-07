@@ -38,7 +38,7 @@ class RuntimeBoundaryTests(TestCase):
             kind="constitution",
         )
         ctx = PolicyRuntimeContext(policy, platform=self.adapter)
-        run = ctx.runs.start("Review a rule change")
+        run = ctx.start_run("Review a rule change")
         run.on("slack.message", "reply", where={"data.thread_id": "review-1"})
         event = record_event(
             self.slack.community, "slack.message",
@@ -69,7 +69,7 @@ class RuntimeBoundaryTests(TestCase):
         )
         origin = record_event(self.slack.community, "slack.message", {}, platform=self.slack)
         ctx = PolicyRuntimeContext(policy, event=origin)
-        run = ctx.runs.start("Discussion")
+        run = ctx.start_run("Discussion")
         run.schedule(0, "remind")
         with patch.object(SlackCommunity, "_make_generic_api_call", autospec=True,
                           return_value={"ts": "posted"}) as transport:
@@ -97,7 +97,7 @@ class RehearsalBoundaryTests(SimpleTestCase):
         script = '''def setup(ctx):
     ctx.on("slack.message", start, where={"data.text": "start"})
 def start(event, ctx):
-    run = ctx.runs.start("Thread")
+    run = ctx.start_run("Thread")
     run.on("slack.message", reply, where={"data.thread_id": event.data["message_id"]})
 def reply(event, ctx):
     ctx.run.state.set("reply", event.data["text"])
@@ -178,7 +178,7 @@ def setup(ctx):
 
 
 def begin(event, ctx):
-    run = ctx.runs.start(label="In flight")
+    run = ctx.start_run(label="In flight")
     run.state.set(key="stage", value="midway")
     run.open_vote(target="C1", title="Adopt?", options=["yes", "no"])
     run.on(event_type="slack.message", handler=later, where={"data.thread_id": "t1"})

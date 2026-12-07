@@ -36,17 +36,22 @@ OPERATORS = ("in", "prefix", "iprefix", "contains", "icontains", "exists", "not"
 TEXT_OPERATORS = ("prefix", "iprefix", "contains", "icontains")
 
 
+# `author` is derived rather than carried on the row (see author_of), but it
+# filters and indexes exactly like a stored field.
+TOP_LEVEL_FIELDS = ("author", "actor_id", "mode", "platform_id")
+
+
 def validate_conditions(conditions):
     if not isinstance(conditions, dict) or len(conditions) > 20:
         raise ValueError("where must be an object with at most 20 conditions")
     for field, expected in conditions.items():
         if (
             not isinstance(field, str)
-            or field not in ("actor_id", "mode", "platform_id")
+            or field not in TOP_LEVEL_FIELDS
             and not field.startswith("data.")
         ):
             raise ValueError(
-                "Filter fields are actor_id, mode, platform_id, or data.<field>"
+                f"Filter fields are {', '.join(TOP_LEVEL_FIELDS)}, or data.<field>"
             )
         if any(
             not part.isidentifier() or part.startswith("_") for part in field.split(".")
@@ -98,10 +103,34 @@ def same(value, expected):
     return type(value) is type(expected) and value == expected
 
 
+def author_of(event):
+    """Who produced this occurrence: "member", "bot" or "system".
+
+    This is one field standing in for the pair of conditions every policy
+    used to need -- {"data.bot_id": {"exists": False}} and
+    {"actor_id": {"not": ""}} -- neither of which says what it is for. The
+    first is Slack trivia (Slack sets bot_id only on bot messages); the
+    second is "somebody identifiable did this". Getting either wrong means a
+    policy that answers its own messages, which is an infinite loop.
+
+    Three values, exhaustive:
+      "member"  an identified community member did this
+      "bot"     a bot or app did it, including this policy's own output
+      "system"  nobody did it -- a channel join, a topic change, platform noise
+
+    It is plain equality, so the database prunes on it, which the `exists`
+    form could not do.
+    """
+    if event.data.get("is_bot"):
+        return "bot"
+    return "member" if event.actor_id else "system"
+
+
 def event_root(event):
     return {
         "data": event.data,
         "actor_id": event.actor_id,
+        "author": author_of(event),
         "mode": event.mode,
         "platform_id": str(event.platform_id) if event.platform_id else None,
     }
@@ -346,6 +375,9 @@ def public_event(event):
         type=event.event_type,
         data=json_copy(event.data),
         actor_id=event.actor_id,
+        # The same value a `where` filter sees, so a handler can re-check what
+        # the filter routed on without reaching for platform fields.
+        author=author_of(event),
         timestamp=event.data.get("timestamp"),
         mode=event.mode,
         platform_id=str(event.platform_id) if event.platform_id else None,

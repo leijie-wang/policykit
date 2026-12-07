@@ -1,24 +1,55 @@
 [
   {
-    "name": "the follow-up fires after the delay with the run's state intact",
+    "name": "the follow-up fires after the delay, with a nudge halfway and run state intact",
     "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}]},
+    "configuration": {"delay_seconds": 10, "reminder_at": 0.5},
     "events": [{"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk timer", "timestamp": "1"}}],
     "time_limit": 30,
     "assertions": [
-      {"type": "message_posted", "expected": {"channel_id": "C1", "contains": "Timer started"}},
-      {"type": "message_posted", "expected": {"channel_id": "C1", "contains": "Timer fired for <@U1>"}},
-      {"type": "store_equals", "expected": {"key": "timers_fired", "value": 1}},
-      {"type": "run_status", "expected": {"run": 0, "status": "completed"}}
+      {"type": "message_posted", "expected": {"channel_id": "C1", "contains": "Timer started by <@U1>, back in 10s."}},
+      {"type": "message_block", "expected": {"channel_id": "C1", "type": "heading", "contains": "Timer started"}},
+      {"type": "message_block", "expected": {"channel_id": "C1", "type": "fields", "contains": "counting down"}},
+      {"type": "message_block", "expected": {"channel_id": "C1", "type": "divider"}},
+      {"type": "message_posted", "expected": {"channel_id": "C1", "contains": "Still waiting."}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "nudges", "value": 1}},
+      {"type": "message_block", "expected": {"channel_id": "C1", "type": "heading", "contains": "Timer fired"}},
+      {"type": "message_block", "expected": {"channel_id": "C1", "type": "fields", "contains": "pk timer"}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "outcome", "value": "fired"}},
+      {"type": "run_status", "expected": {"run": 0, "status": "completed"}},
+      {"type": "store_equals", "expected": {"key": "timers_fired", "value": 1}}
     ]
   },
   {
-    "name": "nothing fires before the delay elapses",
+    "name": "pk cancel ends the run, and the pending follow-up never fires",
     "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}]},
-    "events": [{"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk timer", "timestamp": "1"}}],
+    "configuration": {"delay_seconds": 20, "reminder_at": 0.5},
+    "events": [
+      {"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk timer", "timestamp": "1"}},
+      {"type": "message_posted", "actor_id": "U1", "at": 2, "data": {"channel_id": "C1", "text": "pk cancel", "timestamp": "2"}}
+    ],
+    "time_limit": 40,
+    "assertions": [
+      {"type": "message_block", "expected": {"channel_id": "C1", "type": "heading", "contains": "Timer cancelled"}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "outcome", "value": "cancelled"}},
+      {"type": "run_status", "expected": {"run": 0, "status": "completed"}},
+      {"type": "message_count", "expected": {"channel_id": "C1", "contains": "Timer fired", "count": 0}},
+      {"type": "message_count", "expected": {"channel_id": "C1", "contains": "Still waiting", "count": 0}},
+      {"type": "store_equals", "expected": {"key": "timers_fired", "value": null}},
+      {"type": "store_equals", "expected": {"key": "timers_cancelled", "value": 1}}
+    ]
+  },
+  {
+    "name": "the bot's own card does not come back as a trigger",
+    "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}]},
+    "configuration": {"delay_seconds": 10, "reminder_at": 0},
+    "events": [
+      {"type": "message_posted", "actor_id": "", "at": 0, "data": {"channel_id": "C1", "text": "pk timer card from the bot", "timestamp": "1", "bot_id": "B1"}},
+      {"type": "message_posted", "actor_id": "", "at": 1, "data": {"channel_id": "C1", "text": "pk timer", "timestamp": "2"}}
+    ],
     "time_limit": 2,
     "assertions": [
-      {"type": "message_count", "expected": {"channel_id": "C1", "contains": "Timer fired", "count": 0}},
-      {"type": "run_status", "expected": {"run": 0, "status": "active"}}
+      {"type": "run_count", "expected": {"count": 0}},
+      {"type": "message_count", "expected": {"channel_id": "C1", "contains": "", "count": 0}}
     ]
   }
 ]

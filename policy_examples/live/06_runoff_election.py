@@ -16,18 +16,19 @@ Configuration:
 """
 
 def setup(ctx):
-    # Route in the filter, not in the handler. The channel is an indexed
-    # equality, so the database prunes on it; the command prefix and the
-    # bot_id check run in events.matches() before any delivery row is
-    # created. Ordinary chatter therefore reaches no policy at all.
+    # Route in the filter, not in the handler. channel_id and author are
+    # indexed equalities, so the database prunes on them; the command prefix
+    # runs in events.matches() before any delivery row is created. Ordinary
+    # chatter therefore reaches no policy at all.
     ctx.on(
         event_type="slack.message",
         handler=start,
         where={
             "data.channel_id": "__CHANNEL__",
             "data.text": {"iprefix": "pk election"},
-            "data.bot_id": {"exists": False},
-            "actor_id": {"not": ""},
+            # One condition instead of two: not a bot (so this policy never
+            # answers its own output) and not a system event.
+            "author": "member",
         },
     )
 
@@ -64,7 +65,7 @@ def open_round(ctx, run, number, options):
     `run` is passed in rather than read from `ctx.run`, because ctx.run is
     only set when the engine delivers an event that already belongs to a run.
     In the handler that CREATES the run, ctx.run is still None -- only the
-    handle returned by ctx.runs.start() works there.
+    handle returned by ctx.start_run() works there.
 
     Note what is stored where. `round` and `vote_id` are run state: they
     belong to this election and die with it. There is no separate run per
@@ -74,6 +75,7 @@ def open_round(ctx, run, number, options):
         target=run.state.get(key="channel"),
         title=f"Round {number}: {', '.join(options)}",
         options=options,
+        ballot="one",
         eligible_voters=None,
     )
     run.state.set(key="round", value=number)
@@ -89,7 +91,7 @@ def start(event, ctx):
     options = candidates(ctx)
     if len(options) < 2:
         return
-    run = ctx.runs.start(label="Runoff election")
+    run = ctx.start_run(label="Runoff election")
     run.state.set(key="channel", value=event.data["channel_id"])
     ctx.post_message(
         target_id=event.data["channel_id"],

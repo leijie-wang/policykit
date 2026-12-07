@@ -35,7 +35,7 @@ FAILING_TIMER = '''def setup(ctx):
 
 
 def begin(event, ctx):
-    run = ctx.runs.start("timed")
+    run = ctx.start_run("timed")
     run.schedule(delay_seconds=1, handler=finish)
 
 

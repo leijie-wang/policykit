@@ -260,9 +260,20 @@ class PolicyRuntimeContext:
     def run(self):
         return RunHandle(self, self._run) if self._run else None
 
-    @property
-    def runs(self):
-        return RunAccess(self)
+    def start_run(self, label="", state=None):
+        """Begin one governance process and return its handle.
+
+        A flat verb, not ctx.runs.start: `ctx.run` (the run this delivery
+        belongs to) and `ctx.runs` (the thing that makes runs) were two
+        different kinds of object one letter apart, which is a trap. Now
+        there is exactly one noun called run -- ctx.run -- and starting one
+        is a verb like every other thing a policy does.
+        """
+        return RunAccess(self).start(label=label, state=state)
+
+    def get_run(self, run_id):
+        """Reopen an owned active/paused run by an ID the policy stored itself."""
+        return RunAccess(self).get(run_id)
 
     @property
     def request(self):
@@ -344,9 +355,19 @@ class PolicyRuntimeContext:
                 "setup may register listeners and initialize state, but cannot perform external actions"
             )
 
-    def post_message(self, target_id, text):
+    def post_message(self, target_id, text, blocks=None):
+        """Post to a channel or a person. `text` is required; `blocks` are optional.
+
+        `text` is the notification and the fallback, so it must stand alone --
+        structured blocks are an improvement for people reading the channel,
+        not a replacement for the line that reaches a phone.
+        """
         self._effect("platform.post_message")
-        return self._platform.post_message(target_id, text)
+        from policyengine import messages
+
+        return self._platform.post_message(
+            target_id, text, blocks=messages.validate(blocks)
+        )
 
     def create_channel(self, name, members=(), private=True):
         """Open a channel for this process and return {"id", "name"}.

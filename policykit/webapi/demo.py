@@ -23,7 +23,7 @@ SAMPLE_POLICIES = [
 
 def review_message(event, ctx):
     text = event.data.get("text", "")
-    run = ctx.runs.start("Message review")
+    run = ctx.start_run("Message review")
     run.state.set("message", text)
     if "spam" in text.lower():
         ctx.log("Message rejected by the spam rule")
@@ -80,9 +80,12 @@ class LocalDemoAdapter(script_runtime.PlatformAdapter):
     def get_message_reactions(self, channel_id, timestamp):
         return []
 
-    def post_message(self, target_id, text):
+    def post_message(self, target_id, text, blocks=None):
         timestamp = str(timezone.now().timestamp())
-        self.messages.append({"channel": target_id, "text": text, "timestamp": timestamp})
+        self.messages.append({
+            "channel": target_id, "text": text, "timestamp": timestamp,
+            "blocks": blocks or [],
+        })
         return timestamp
 
     def create_channel(self, name, members=(), private=True):

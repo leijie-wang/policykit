@@ -32,8 +32,9 @@ def setup(ctx):
         where={
             "data.channel_id": "__CHANNEL__",
             "data.text": {"iprefix": "report:"},
-            "data.bot_id": {"exists": False},
-            "actor_id": {"not": ""},
+            # One condition instead of two: not a bot (so this policy never
+            # answers its own output) and not a system event.
+            "author": "member",
         },
     )
 
@@ -70,7 +71,7 @@ def open_case(event, ctx):
     # A visible, stable case number. increment() is atomic, so two reports in
     # the same second cannot both be case 4.
     number = ctx.store.increment(key="cases_opened")
-    run = ctx.runs.start(label=f"Case {number}")
+    run = ctx.start_run(label=f"Case {number}")
 
     # Two channels, because the two conversations have different members. The
     # case channel is where the reporter is heard; the mods channel is where
@@ -124,8 +125,9 @@ def open_case(event, ctx):
         handler=on_case_message,
         where={
             "data.channel_id": case["id"],
-            "data.bot_id": {"exists": False},
-            "actor_id": {"not": ""},
+            # One condition instead of two: not a bot (so this policy never
+            # answers its own output) and not a system event.
+            "author": "member",
         },
     )
     run.on(
@@ -133,8 +135,9 @@ def open_case(event, ctx):
         handler=on_mod_message,
         where={
             "data.channel_id": mods["id"],
-            "data.bot_id": {"exists": False},
-            "actor_id": {"not": ""},
+            # One condition instead of two: not a bot (so this policy never
+            # answers its own output) and not a system event.
+            "author": "member",
         },
     )
 

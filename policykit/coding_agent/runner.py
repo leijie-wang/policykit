@@ -81,7 +81,7 @@ Return ONLY a JSON object with script (Python source) and scenarios (test fixtur
 Use only the attached PolicyKit runtime manifest. In particular, ctx.emit_action
 DOES NOT EXIST. ctx.execute_action takes a codename string and named parameters.
 Events are observations; never approve/reject an observed event. A script explicitly
-starts a workflow with run = ctx.runs.start(label). Use run.state for case data,
+starts a workflow with run = ctx.start_run(label). Use run.state for case data,
 ctx.store for deliberately shared policy data, and ctx.config for read-only settings.
 run.on(event_type, handler, where={"data.thread_id": ...}) binds future handlers to ctx.run.
 run.schedule(delay_seconds, handler) pins a one-shot callback to that run. Complete it

@@ -151,10 +151,50 @@ knows.
 `ctx.open_vote()`: the old name read as a collection of every vote the policy
 ever held, and it never was one -- it was a verb wearing a noun's clothes.
 
+**Say what you mean, not how the platform encodes it.** A filter asks
+`{"author": "member"}`, not `{"data.bot_id": {"exists": False}}` plus
+`{"actor_id": {"not": ""}}`. `author` is derived by the engine from a
+normalized `is_bot` that each integration sets, and it has three values:
+`member` (an identified community member), `bot` (any app, including this
+policy's own output) and `system` (no actor -- a channel join, a topic
+change). It is plain equality, so the database prunes on it, which the
+`exists` form could not do. The `exists` and `not` operators remain for
+genuine use.
+
+**There is one noun called run.** `ctx.run` is the run this delivery belongs
+to, or `None`. Starting one is `ctx.start_run(label=...)` and reopening one is
+`ctx.get_run(run_id=...)` -- flat verbs, like `open_vote`. The old `ctx.runs`
+was a different kind of object one letter away from `ctx.run`, which is a
+trap, and there is still deliberately no way to enumerate a policy's runs.
+
 **A key/value call takes `key` first**, and **everything is called with keyword
 arguments.** The second rule is not pedantry: adding `ballot` to `open_vote`
 silently changed the meaning of every positional call that passed
 `eligible_voters` fourth.
+
+## Messages with parts
+
+`ctx.post_message(target_id=, text=, blocks=None)`. `text` is always required:
+it is the notification, and what a client that cannot render blocks shows
+instead, so it has to stand alone. `blocks` is a small platform-neutral
+vocabulary in `policyengine/messages.py`, validated by the engine and rendered
+by the adapter -- `integrations/slack/runtime.py:render_blocks` is the only
+place Slack's Block Kit appears.
+
+| type | holds | Slack |
+|---|---|---|
+| `heading` | one short title line | `header` |
+| `text` | a paragraph; mention and emphasis markup passes through | `section`/`mrkdwn` |
+| `fields` | `{label: value}` pairs, side by side | `section` with `fields` |
+| `divider` | a rule | `divider` |
+| `note` | small print: which policy, which run, who to ask | `context` |
+
+Five types, because those are what a decision needs: what was decided, by how
+many, on whose request, by when. Block Kit is far richer; adding a sixth type
+should require a governance reason. Scenarios assert on structure with
+`message_block: {type, contains}`, and the rehearsal sandbox renders through
+the real Slack translator, so a block the deployment would reject fails in
+rehearsal too.
 
 ## Diagnostics: reading a failure
 

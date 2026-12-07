@@ -87,7 +87,7 @@ class VotingFeatureTests(TestCase):
         generalised: each voter gives every option a number, and a ranking is
         just a particular reading of those numbers.
         """
-        run = self.ctx.runs.start("Budget")
+        run = self.ctx.start_run("Budget")
         handle = run.open_vote(
             target="C1",
             title="Rate each proposal",
@@ -115,7 +115,7 @@ class VotingFeatureTests(TestCase):
         self.assertEqual(tally(vote), {"parks": 8, "roads": 1, "library": 4})
 
     def test_a_scored_ballot_rejects_values_off_the_scale(self):
-        run = self.ctx.runs.start("Budget")
+        run = self.ctx.start_run("Budget")
         handle = run.open_vote(
             target="C1", title="Rate", options=["a", "b"], ballot="score", scale=3
         )
@@ -129,7 +129,7 @@ class VotingFeatureTests(TestCase):
         self.assertEqual(vote.ballots.count(), 1)
 
     def test_a_scored_vote_renders_a_button_row_for_every_option(self):
-        run = self.ctx.runs.start("Budget")
+        run = self.ctx.start_run("Budget")
         run.open_vote(
             target="C1", title="Rate", options=["a", "b"], ballot="score", scale=4
         )
@@ -143,7 +143,7 @@ class VotingFeatureTests(TestCase):
         )
 
     def test_a_single_choice_vote_is_unchanged(self):
-        run = self.ctx.runs.start("Adopt")
+        run = self.ctx.start_run("Adopt")
         handle = run.open_vote(target="C1", title="Adopt?", options=["yes", "no"])
         vote = Vote.objects.get(pk=handle.id)
         self.assertEqual(vote.ballot, "one")
@@ -152,7 +152,7 @@ class VotingFeatureTests(TestCase):
         self.assertEqual(tally(vote), {"yes": 1, "no": 0})
 
     def test_multiple_votes_and_changed_ballot_are_independent(self):
-        run = self.ctx.runs.start("Election")
+        run = self.ctx.start_run("Election")
         first = run.open_vote(target="C1", title="Primary", options=["a", "b"],
                                  eligible_voters=["U1", "U2"])
         second = run.open_vote(target="C1", title="Final", options=["a", "b"])
@@ -175,7 +175,7 @@ class VotingFeatureTests(TestCase):
         )
 
     def test_vote_binding_and_owner_prevent_cross_case_access(self):
-        run = self.ctx.runs.start()
+        run = self.ctx.start_run()
         handle = run.open_vote(target="C1", title="Approve?")
         v = Vote.objects.get(pk=handle.id)
         self.cast(v, "U1", "yes", message_id="wrong")
@@ -183,7 +183,7 @@ class VotingFeatureTests(TestCase):
         self.assertFalse(v.ballots.exists())
         with self.assertRaises(ValueError):
             self.ctx.get_vote(handle.id)
-        other = self.ctx.runs.start()
+        other = self.ctx.start_run()
         with self.assertRaises(ValueError):
             other.get_vote(handle.id)
 
@@ -191,7 +191,7 @@ class VotingFeatureTests(TestCase):
         self.p.script_code = """def setup(ctx):
     ctx.on("slack.message", start)
 def start(event, ctx):
-    run = ctx.runs.start("Election")
+    run = ctx.start_run("Election")
     vote = run.open_vote(target="C1", title="Choose", options=["a", "b"])
     run.state.set("vote_id", vote.id)
     vote.on(event_type="vote.changed", handler=changed)
@@ -234,7 +234,7 @@ def changed(event, ctx):
         """Metagov reaches Slack through a form-encoded body (requests `data=`),
         so a bare list of blocks arrives as a Python repr and Slack answers
         invalid_blocks_format. Every block payload must be a JSON string."""
-        run = self.ctx.runs.start("Adoption")
+        run = self.ctx.start_run("Adoption")
         handle = run.open_vote(target="C1", title="Adopt?", options=["yes", "no"])
         self.cast(Vote.objects.get(pk=handle.id), "U1", "yes")
 

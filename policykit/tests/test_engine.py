@@ -85,7 +85,7 @@ class ScriptEngineTests(TestCase):
             """def setup(ctx):
     ctx.on("message_posted", start, where={"mode": "requested"})
 def start(event, ctx):
-    run = ctx.runs.start("Decision")
+    run = ctx.start_run("Decision")
     run.schedule(0, finish)
 def finish(event, ctx):
     ctx.request.approve()

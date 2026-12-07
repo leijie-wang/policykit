@@ -8,18 +8,19 @@ Configuration:
 """
 
 def setup(ctx):
-    # Route in the filter, not in the handler. The channel is an indexed
-    # equality, so the database prunes on it; the command prefix and the
-    # bot_id check run in events.matches() before any delivery row is
-    # created. Ordinary chatter therefore reaches no policy at all.
+    # Route in the filter, not in the handler. channel_id and author are
+    # indexed equalities, so the database prunes on them; the command prefix
+    # runs in events.matches() before any delivery row is created. Ordinary
+    # chatter therefore reaches no policy at all.
     ctx.on(
         event_type="slack.message",
         handler=start,
         where={
             "data.channel_id": "__CHANNEL__",
             "data.text": {"iprefix": "pk vote"},
-            "data.bot_id": {"exists": False},
-            "actor_id": {"not": ""},
+            # One condition instead of two: not a bot (so this policy never
+            # answers its own output) and not a system event.
+            "author": "member",
         },
     )
 
@@ -27,12 +28,15 @@ def setup(ctx):
 def start(event, ctx):
     if event.data.get("text", "").strip().lower() != "pk vote":
         return
-    run = ctx.runs.start(label="Single-voter decision")
+    run = ctx.start_run(label="Single-voter decision")
     run.state.set(key="channel", value=event.data["channel_id"])
     vote = run.open_vote(
         target=event.data["channel_id"],
         title="Adopt the proposal?",
         options=["yes", "no"],
+        # Stated rather than defaulted: this is the single-choice ballot. The
+        # other shape is ballot="score" -- see 08_scored_budget.
+        ballot="one",
         eligible_voters=None,  # None means every workspace member may vote
     )
     vote.on(event_type="vote.changed", handler=changed)

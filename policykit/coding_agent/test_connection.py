@@ -240,7 +240,7 @@ class ConnectedPipelineTests(TestCase):
         self.assertEqual(result["scenarios"], self.example["scenarios"])
 
     def test_timer_votes_use_posted_message_identity_and_actual_scheduler(self):
-        script = 'def setup(ctx):\n    ctx.on("message_posted", start)\ndef start(event, ctx):\n    run = ctx.runs.start("Vote")\n    ts = ctx.post_message(event.data["channel_id"], "Vote now")\n    run.state.set("channel", event.data["channel_id"])\n    run.state.set("message", ts)\n    run.schedule(10, finish)\ndef finish(event, ctx):\n    reactions = ctx.get_message_reactions(ctx.run.state.get("channel"), ctx.run.state.get("message"))\n    if any(r["name"] == "thumbsup" and r["count"] >= 2 for r in reactions):\n        ctx.run.state.set("outcome", "approved")\n    else:\n        ctx.run.state.set("outcome", "rejected")\n    ctx.run.complete()\n'
+        script = 'def setup(ctx):\n    ctx.on("message_posted", start)\ndef start(event, ctx):\n    run = ctx.start_run("Vote")\n    ts = ctx.post_message(event.data["channel_id"], "Vote now")\n    run.state.set("channel", event.data["channel_id"])\n    run.state.set("message", ts)\n    run.schedule(10, finish)\ndef finish(event, ctx):\n    reactions = ctx.get_message_reactions(ctx.run.state.get("channel"), ctx.run.state.get("message"))\n    if any(r["name"] == "thumbsup" and r["count"] >= 2 for r in reactions):\n        ctx.run.state.set("outcome", "approved")\n    else:\n        ctx.run.state.set("outcome", "rejected")\n    ctx.run.complete()\n'
         base = {
             "name": "Vote",
             "community_setup": {

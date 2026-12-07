@@ -4,18 +4,19 @@ Say `pk ping` in the channel. The bot replies and counts.
 """
 
 def setup(ctx):
-    # Route in the filter, not in the handler. The channel is an indexed
-    # equality, so the database prunes on it; the command prefix and the
-    # bot_id check run in events.matches() before any delivery row is
-    # created. Ordinary chatter therefore reaches no policy at all.
+    # Route in the filter, not in the handler. channel_id and author are
+    # indexed equalities, so the database prunes on them; the command prefix
+    # runs in events.matches() before any delivery row is created. Ordinary
+    # chatter therefore reaches no policy at all.
     ctx.on(
         event_type="slack.message",
         handler=ping,
         where={
             "data.channel_id": "__CHANNEL__",
             "data.text": {"iprefix": "pk ping"},
-            "data.bot_id": {"exists": False},
-            "actor_id": {"not": ""},
+            # One condition instead of two: not a bot (so this policy never
+            # answers its own output) and not a system event.
+            "author": "member",
         },
     )
 

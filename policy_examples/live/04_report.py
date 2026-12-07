@@ -17,8 +17,9 @@ def setup(ctx):
         where={
             "data.channel_id": "__CHANNEL__",
             "data.text": {"iprefix": "report:"},
-            "data.bot_id": {"exists": False},
-            "actor_id": {"not": ""},
+            # One condition instead of two: not a bot (so this policy never
+            # answers its own output) and not a system event.
+            "author": "member",
         },
     )
 
@@ -27,7 +28,7 @@ def begin(event, ctx):
     text = event.data.get("text", "").strip()
     if not text.lower().startswith("report:"):
         return
-    run = ctx.runs.start(label="Report review")
+    run = ctx.start_run(label="Report review")
     run.state.set(key="report", value=text[len("report:"):].strip())
     run.state.set(key="reporter", value=event.actor_id)
     run.state.set(key="channel", value=event.data["channel_id"])
@@ -48,8 +49,9 @@ def begin(event, ctx):
         handler=reply,
         where={
             "data.thread_id": event.data["message_id"],
-            "data.bot_id": {"exists": False},
-            "actor_id": {"not": ""},
+            # One condition instead of two: not a bot (so this policy never
+            # answers its own output) and not a system event.
+            "author": "member",
         },
     )
     ctx.post_message(

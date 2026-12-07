@@ -1,4 +1,5 @@
 """Slack implementation of the script runtime platform interface."""
+import json
 import re
 
 from policyengine.script_runtime import PlatformAdapter, PolicyScriptError, _namespace
@@ -112,7 +113,35 @@ class SlackPlatformAdapter(PlatformAdapter):
             for r in message.get("reactions", [])
         ]
 
-    def post_message(self, target_id, text):
+    BLOCK_RENDERERS = {
+        "heading": lambda b: {
+            "type": "header",
+            "text": {"type": "plain_text", "text": b["text"][:150]},
+        },
+        "text": lambda b: {
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": b["text"]},
+        },
+        "fields": lambda b: {
+            "type": "section",
+            "fields": [
+                {"type": "mrkdwn", "text": f"*{label}*\n{value}"}
+                for label, value in b["fields"].items()
+            ],
+        },
+        "divider": lambda b: {"type": "divider"},
+        "note": lambda b: {
+            "type": "context",
+            "elements": [{"type": "mrkdwn", "text": b["text"]}],
+        },
+    }
+
+    @classmethod
+    def render_blocks(cls, blocks):
+        """Neutral blocks to Block Kit. The only place Slack's format appears."""
+        return [cls.BLOCK_RENDERERS[block["type"]](block) for block in blocks]
+
+    def post_message(self, target_id, text, blocks=None):
         # Slack accepts a channel ID or a user ID here, so this operation
         # supports both channel messages and direct messages.
         #
@@ -122,12 +151,13 @@ class SlackPlatformAdapter(PlatformAdapter):
         # must reject its own output itself, by checking event.data["bot_id"].
         # Omitting that check is an infinite loop. (The retired staged engine
         # guessed at this by matching LogAPICall text within 2 seconds.)
-        response = (
-            self.slack._make_generic_api_call(
-                "chat.postMessage", {"channel": target_id, "text": text}
-            )
-            or {}
-        )
+        payload = {"channel": target_id, "text": text}
+        if blocks:
+            # Metagov form-encodes the call, so this must already be JSON text
+            # -- a bare list reaches Slack as a Python repr. Same trap the vote
+            # payload fell into.
+            payload["blocks"] = json.dumps(self.render_blocks(blocks))
+        response = self.slack._make_generic_api_call("chat.postMessage", payload) or {}
         return response.get("ts")
 
     CHANNEL_NAME = re.compile(r"^[a-z0-9_-]{1,80}$")

@@ -60,7 +60,7 @@ class RunArchitectureTests(TestCase):
             """def setup(ctx):
     ctx.on("slack.message", start, where={"data.text": "start"})
 def start(event, ctx):
-    run = ctx.runs.start("discussion")
+    run = ctx.start_run("discussion")
     run.state.set("count", 0)
     run.on("slack.message", reply, where={"data.thread_id": event.data["thread_id"]})
 def reply(event, ctx):
@@ -100,21 +100,25 @@ def receive(event, ctx):
     def test_run_state_is_not_policy_state_and_history_cannot_be_reopened(self):
         p = self.install("def setup(ctx): pass")
         ctx = PolicyRuntimeContext(p, platform=self.adapter)
-        run = ctx.runs.start("case")
+        run = ctx.start_run("case")
         run.state.set("secret", "private")
         self.assertIsNone(ctx.store.get("secret"))
         other = self.install("def setup(ctx): pass")
         with self.assertRaises(ValueError):
-            PolicyRuntimeContext(other, platform=self.adapter).runs.get(run.id)
+            PolicyRuntimeContext(other, platform=self.adapter).get_run(run.id)
         held_state = run.state
         run.complete()
         with self.assertRaises(ValueError):
-            ctx.runs.get(run.id)
+            ctx.get_run(run.id)
         with self.assertRaisesMessage(ValueError, "ended"):
             held_state.get("secret")
         with self.assertRaisesMessage(ValueError, "ended"):
             run.state.set("secret", "changed")
-        self.assertFalse(hasattr(ctx.runs, "all"))
+        # There is no way to enumerate a policy's runs from a script: no
+        # ctx.runs collection at all, and get_run only reopens a live run
+        # whose id the policy stored itself.
+        self.assertFalse(hasattr(ctx, "runs"))
+        self.assertFalse(hasattr(ctx, "all_runs"))
 
     def test_configuration_is_readonly_and_capabilities_are_enforced(self):
         p = self.install(
@@ -143,7 +147,7 @@ def receive(event, ctx):
         code = """def setup(ctx):
     ctx.on("slack.message", start)
 def start(event, ctx):
-    run = ctx.runs.start()
+    run = ctx.start_run()
     run.schedule(0, finish)
 def finish(event, ctx):
     ctx.run.state.set("version", 1)
@@ -176,7 +180,7 @@ def finish(event, ctx):
             'def setup(ctx): pass\ndef tick(event, ctx):\n    ctx.run.state.increment("ticks")'
         )
         ctx = PolicyRuntimeContext(p, platform=self.adapter)
-        run = ctx.runs.start()
+        run = ctx.start_run()
         run.schedule(0, "tick")
         run.pause()
         self.assertEqual(
@@ -222,7 +226,7 @@ def finish(event, ctx):
             'def setup(ctx): pass\ndef receive(event, ctx):\n    ctx.run.state.increment("received")'
         )
         ctx = PolicyRuntimeContext(p, platform=self.adapter)
-        handles = [ctx.runs.start(), ctx.runs.start()]
+        handles = [ctx.start_run(), ctx.start_run()]
         for run in handles:
             run.on("slack.message", "receive", where={"data.channel_id": "C1"})
             run.on("slack.message", "receive", where={"data.channel_id": "C1"})

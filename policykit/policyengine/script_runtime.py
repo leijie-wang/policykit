@@ -215,7 +215,8 @@ class PlatformAdapter:
     def get_message_reactions(self, channel_id, timestamp):
         raise NotImplementedError
 
-    def post_message(self, target_id, text):
+    def post_message(self, target_id, text, blocks=None):
+        """`blocks` arrive already validated by policyengine.messages."""
         raise NotImplementedError
 
     def create_channel(self, name, members=(), private=False):
@@ -328,6 +329,8 @@ EVENT_ATTRIBUTES = (
     "type",
     "data",
     "actor_id",
+    # "member", "bot" or "system" -- see events.author_of
+    "author",
     "timestamp",
     "mode",
     "platform_id",
@@ -459,7 +462,7 @@ def build_manifest(adapter_cls=None):
             fields += ["timestamp", "message_id"]
         events.append({"type": event_type, "data_fields": fields})
 
-    from policyengine.runtime_context import RunHandle, RunAccess, RequestHandle
+    from policyengine.runtime_context import RunHandle, RequestHandle
     from policyengine.features.voting import Voting, VoteHandle
 
     return {
@@ -469,8 +472,7 @@ def build_manifest(adapter_cls=None):
             "ctx.run.state": "Run-owned state",
             "ctx.config": "Read-only configuration pinned to the revision",
         },
-        "run_methods": _describe_methods(RunHandle, "run.")
-        + _describe_methods(RunAccess, "ctx.runs."),
+        "run_methods": _describe_methods(RunHandle, "run."),
         "vote_methods": _describe_methods(VoteHandle, "vote."),
         "request_methods": _describe_methods(RequestHandle, "ctx.request."),
         "run_properties": ["id", "status", "state"],
@@ -487,13 +489,17 @@ def build_manifest(adapter_cls=None):
         ),
         "vote_properties": ["id", "status"],
         "routing": (
-            "where filters on actor_id/mode/platform_id/data.<field>, one operator "
-            "per field: a scalar for equality, {'in': [...]}, {'not': value or "
-            "[values]}, {'prefix': text}, {'contains': text}, {'exists': bool}. "
-            "Text comparison is case-sensitive. Use {'data.bot_id': {'exists': "
-            "False}} to ignore the bot's own messages. No regex or numeric "
-            "comparison: anything else stays in the handler. Run listeners bind "
-            "ctx.run."
+            "where filters on author/actor_id/mode/platform_id/data.<field>, one "
+            "operator per field: a scalar for equality, {'in': [...]}, {'not': "
+            "value or [values]}, {'prefix': text}, {'iprefix': text}, {'contains': "
+            "text}, {'icontains': text}, {'exists': bool}. Text comparison is "
+            "case-sensitive unless the operator starts with i. Use "
+            "{'author': 'member'} to hear only identified community members -- "
+            "that is how a policy avoids answering its own messages, and it "
+            "replaces the older bot_id/actor_id pair. 'bot' is any app including "
+            "this policy's own output; 'system' is an occurrence with no actor. "
+            "No regex or numeric comparison: anything else stays in the handler. "
+            "Run listeners bind ctx.run."
         ),
         "platform": adapter_cls.platform,
         "diagnostics": (

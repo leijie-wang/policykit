@@ -12,18 +12,19 @@ Configuration:
 """
 
 def setup(ctx):
-    # Route in the filter, not in the handler. The channel is an indexed
-    # equality, so the database prunes on it; the command prefix and the
-    # bot_id check run in events.matches() before any delivery row is
-    # created. Ordinary chatter therefore reaches no policy at all.
+    # Route in the filter, not in the handler. channel_id and author are
+    # indexed equalities, so the database prunes on them; the command prefix
+    # runs in events.matches() before any delivery row is created. Ordinary
+    # chatter therefore reaches no policy at all.
     ctx.on(
         event_type="slack.message",
         handler=start,
         where={
             "data.channel_id": "__CHANNEL__",
             "data.text": {"iprefix": "pk deadline"},
-            "data.bot_id": {"exists": False},
-            "actor_id": {"not": ""},
+            # One condition instead of two: not a bot (so this policy never
+            # answers its own output) and not a system event.
+            "author": "member",
         },
     )
 
@@ -33,12 +34,13 @@ def start(event, ctx):
         return
     seconds = int(ctx.config.get("deadline_seconds", 20))
     threshold = int(ctx.config.get("threshold", 2))
-    run = ctx.runs.start(label="Vote with a deadline")
+    run = ctx.start_run(label="Vote with a deadline")
     run.state.set(key="channel", value=event.data["channel_id"])
     vote = run.open_vote(
         target=event.data["channel_id"],
         title=f"Deadline vote: approve? ({threshold} to decide, {seconds}s limit)",
         options=["approve", "reject"],
+        ballot="one",
         eligible_voters=None,
     )
     run.state.set(key="vote_id", value=vote.id)

@@ -113,6 +113,13 @@ def simulate(script, scenarios, configuration=None):
                             if not isinstance(block, dict) or "type" not in block:
                                 raise ValueError("each block needs a 'type'")
                     if method == "chat.postMessage":
+                        if "blocks" in values:
+                            # Already recorded by the caller (post_message or
+                            # the voting provider); only the shape is checked.
+                            return {
+                                "ts": f"bot-{len(messages)+1}",
+                                "channel": values["channel"],
+                            }
                         return {
                             "ts": self.post_message(values["channel"], values["text"]),
                             "channel": values["channel"],
@@ -150,10 +157,31 @@ def simulate(script, scenarios, configuration=None):
                 def get_message_reactions(self, channel_id, timestamp):
                     return self.reactions.get((channel_id, str(timestamp)), [])
 
-                def post_message(self, target_id, text):
+                def post_message(self, target_id, text, blocks=None):
                     timestamp = f"bot-{len(messages)+1}"
+                    rendered = None
+                    if blocks:
+                        # Render through the real Slack translator, so a block
+                        # the deployment would reject fails here too.
+                        from integrations.slack.runtime import SlackPlatformAdapter
+
+                        rendered = SlackPlatformAdapter.render_blocks(blocks)
+                        self.platform_call(
+                            "chat.postMessage",
+                            {
+                                "channel": target_id,
+                                "text": text,
+                                "blocks": json.dumps(rendered),
+                            },
+                        )
                     messages.append(
-                        {"channel_id": target_id, "text": text, "timestamp": timestamp}
+                        {
+                            "channel_id": target_id,
+                            "text": text,
+                            "timestamp": timestamp,
+                            "blocks": blocks or [],
+                            "rendered": rendered or [],
+                        }
                     )
                     return timestamp
 
@@ -404,6 +432,23 @@ def simulate(script, scenarios, configuration=None):
                 if kind == "store_equals":
                     actual = store.get(expected.get("key"))
                     passed = actual == expected.get("value")
+                elif kind == "message_block":
+                    found = [
+                        block
+                        for m in messages
+                        if not expected.get("channel_id")
+                        or m["channel_id"] == expected["channel_id"]
+                        for block in m.get("blocks", [])
+                        if block["type"] == expected.get("type")
+                        and expected.get("contains", "")
+                        in (
+                            block.get("text", "")
+                            if "text" in block
+                            else json.dumps(block.get("fields", {}))
+                        )
+                    ]
+                    actual = len(found)
+                    passed = actual >= expected.get("count", 1)
                 elif kind in ("channel_created", "channel_count"):
                     made = [
                         c

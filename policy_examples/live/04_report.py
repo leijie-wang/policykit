@@ -17,9 +17,7 @@ def setup(ctx):
         where={
             "data.channel_id": ctx.config["channel"],
             "data.text": {"starts_with_any_case": "report:"},
-            # One condition instead of two: not a bot (so this policy never
-            # answers its own output) and not a system event.
-            "author": "member",
+            "author": "member",  # not a bot, so this never answers itself
         },
     )
 
@@ -49,9 +47,7 @@ def begin(event, ctx):
         handler=reply,
         where={
             "data.thread_id": event.data["message_id"],
-            # One condition instead of two: not a bot (so this policy never
-            # answers its own output) and not a system event.
-            "author": "member",
+            "author": "member",  # not a bot, so this never answers itself
         },
     )
     ctx.post_message(

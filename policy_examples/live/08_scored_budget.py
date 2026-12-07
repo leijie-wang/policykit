@@ -28,9 +28,7 @@ def setup(ctx):
         where={
             "data.channel_id": ctx.config["channel"],
             "data.text": {"starts_with_any_case": "pk budget"},
-            # One condition instead of two: not a bot (so this policy never
-            # answers its own output) and not a system event.
-            "author": "member",
+            "author": "member",  # not a bot, so this never answers itself
         },
     )
 

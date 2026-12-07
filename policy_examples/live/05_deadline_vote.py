@@ -12,19 +12,13 @@ Configuration:
 """
 
 def setup(ctx):
-    # Route in the filter, not in the handler. channel_id and author are
-    # indexed equalities, so the database prunes on them; the command prefix
-    # runs in events.matches() before any delivery row is created. Ordinary
-    # chatter therefore reaches no policy at all.
     ctx.on(
         event_type="slack.message",
         handler=start,
         where={
             "data.channel_id": ctx.config["channel"],
             "data.text": {"starts_with_any_case": "pk deadline"},
-            # One condition instead of two: not a bot (so this policy never
-            # answers its own output) and not a system event.
-            "author": "member",
+            "author": "member",  # not a bot, so this never answers itself
         },
     )
 

@@ -32,9 +32,7 @@ def setup(ctx):
         where={
             "data.channel_id": ctx.config["channel"],
             "data.text": {"starts_with_any_case": "report:"},
-            # One condition instead of two: not a bot (so this policy never
-            # answers its own output) and not a system event.
-            "author": "member",
+            "author": "member",  # not a bot, so this never answers itself
         },
     )
 
@@ -112,6 +110,7 @@ def open_case(event, ctx):
         target=case["id"],
         title=f"Case {number}: what kind of problem is this?",
         options=list(ctx.config.get("categories", CATEGORIES)),
+        ballot_format="choose_one",
         eligible_voters=[reporter],
     )
     run.state.set(key="category_vote", value=category.id)
@@ -125,9 +124,7 @@ def open_case(event, ctx):
         handler=on_case_message,
         where={
             "data.channel_id": case["id"],
-            # One condition instead of two: not a bot (so this policy never
-            # answers its own output) and not a system event.
-            "author": "member",
+            "author": "member",  # not a bot, so this never answers itself
         },
     )
     run.on(
@@ -135,9 +132,7 @@ def open_case(event, ctx):
         handler=on_mod_message,
         where={
             "data.channel_id": mods["id"],
-            # One condition instead of two: not a bot (so this policy never
-            # answers its own output) and not a system event.
-            "author": "member",
+            "author": "member",  # not a bot, so this never answers itself
         },
     )
 
@@ -208,6 +203,7 @@ def start_deliberation(ctx):
         target=run.state.get(key="mods_channel"),
         title=f"Case {number}: decision",
         options=list(ctx.config.get("decisions", DECISIONS)),
+        ballot_format="choose_one",
         eligible_voters=moderators,
     )
     run.state.set(key="decision_vote", value=decision.id)
@@ -231,14 +227,13 @@ def on_decision(event, ctx):
     results = vote.results()
     cast = sum(results.values())
     electorate = len(ctx.run.state.get(key="moderators"))
-    # The rule is the policy's, not the engine's: a majority of the
-    # moderators who were asked, not of those who have answered so far.
     if not cast:
         return
     leader = max(results, key=lambda option: results[option])
-    # A majority of the moderators who were ASKED, not of those who have
-    # answered so far. With the second rule the first moderator to press a
-    # button always wins, because one of one is a majority.
+    # The rule is the policy's, not the engine's: a majority of the
+    # moderators who were ASKED, not of those who have answered so far. With
+    # the second rule the first moderator to press a button always wins,
+    # because one of one is a majority.
     if results[leader] * 2 <= electorate:
         return
     vote.close()

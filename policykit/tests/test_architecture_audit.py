@@ -12,6 +12,7 @@ from policyengine.engine import deliver_event, record_event
 from policyengine.features.models import Vote
 from policyengine.models import Policy
 from policyengine.runtime_context import PolicyRuntimeContext
+from policyengine.runtime_models import PolicyRun
 from policyengine.script_runtime import install_script_policy
 from policyengine.state import StateStore
 from policyengine.tasks import fire_due_scheduled_callbacks
@@ -169,3 +170,94 @@ class VotingDeliveryTests(TestCase):
             vote.close()
         self.assertEqual(vote.status, "closed")
         self.assertTrue(StateStore(self.policy).get("closed"))
+
+
+SCRIPT_WITH_RUN_SCOPED_WORK = """
+def setup(ctx):
+    ctx.on(event_type="slack.message", handler=begin)
+
+
+def begin(event, ctx):
+    run = ctx.runs.start(label="In flight")
+    run.state.set(key="stage", value="midway")
+    run.votes.open(target="C1", title="Adopt?", options=["yes", "no"])
+    run.on(event_type="slack.message", handler=later, where={"data.thread_id": "t1"})
+    run.schedule(delay_seconds=600, func=wake)
+
+
+def later(event, ctx):
+    pass
+
+
+def wake(ctx):
+    pass
+"""
+
+
+class ReinstallEndsInFlightWork(TestCase):
+    """Reinstalling is a clean break: one installed policy, one behaviour."""
+
+    def setUp(self):
+        self.slack, self.user = create_slack_community_and_user()
+        self.adapter = SlackPlatformAdapter(self.slack.community)
+        transport = patch.object(
+            SlackCommunity,
+            "_make_generic_api_call",
+            side_effect=lambda method, values: {
+                "channel": values.get("channel"),
+                "ts": values.get("ts", "bot-1"),
+            },
+        )
+        transport.start()
+        self.addCleanup(transport.stop)
+        self.policy = Policy.objects.create(
+            community=self.slack.community,
+            name="Reinstalled",
+            kind="platform",
+            script_code=SCRIPT_WITH_RUN_SCOPED_WORK,
+        )
+        install_script_policy(self.policy, platform=self.adapter)
+
+    def test_reinstall_cancels_runs_timers_subscriptions_and_votes(self):
+        event = record_event(
+            self.slack.community,
+            "slack.message",
+            {"channel_id": "C1", "text": "go", "message_id": "m1"},
+            actor_id=self.user.username,
+        )
+        deliver_event(event, adapter=self.adapter, raise_errors=True)
+
+        run = PolicyRun.objects.get(policy=self.policy)
+        vote = Vote.objects.get(run=run)
+        self.assertEqual(run.status, PolicyRun.ACTIVE)
+        self.assertEqual(vote.status, "open")
+        self.assertTrue(self.policy.subscriptions.filter(run=run, active=True).exists())
+        self.assertTrue(
+            self.policy.scheduled_callbacks.filter(
+                run=run, fired_at__isnull=True, cancelled_at__isnull=True
+            ).exists()
+        )
+
+        install_script_policy(self.policy, platform=self.adapter, force=True)
+
+        run.refresh_from_db()
+        vote.refresh_from_db()
+        self.assertEqual(run.status, PolicyRun.CANCELLED)
+        self.assertIsNotNone(run.ended_at)
+        # No live buttons left pointing at a run nothing is listening to.
+        self.assertEqual(vote.status, "closed")
+        self.assertFalse(
+            self.policy.subscriptions.filter(run=run, active=True).exists()
+        )
+        self.assertFalse(
+            self.policy.scheduled_callbacks.filter(
+                run=run, fired_at__isnull=True, cancelled_at__isnull=True
+            ).exists()
+        )
+        # The new revision is live and listening.
+        self.policy.refresh_from_db()
+        self.assertTrue(
+            self.policy.subscriptions.filter(
+                revision=self.policy.active_revision, run__isnull=True, active=True
+            ).exists()
+        )

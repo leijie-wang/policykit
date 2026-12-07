@@ -133,7 +133,13 @@ def receive(event, ctx):
             )
         self.assertFalse(hasattr(ctx, "platform"))
 
-    def test_revision_pin_and_run_timer_cleanup(self):
+    def test_reinstall_ends_in_flight_runs_and_their_timers(self):
+        """Reinstalling is a clean break, so no two revisions ever run at once.
+
+        The alternative -- letting a pending timer fire on the revision it was
+        scheduled under -- keeps old behaviour alive in the channel after an
+        install, and which version answers depends on timing.
+        """
         code = """def setup(ctx):
     ctx.on("slack.message", start)
 def start(event, ctx):
@@ -145,16 +151,25 @@ def finish(ctx):
 """
         p = self.install(code)
         self.send(p)
+        run = p.runs.get()
+        self.assertEqual(run.status, "active")
+
         p.script_code = code.replace('"version", 1', '"version", 2')
         install_script_policy(p, platform=self.adapter, force=True)
+
+        # The timer is cancelled, so nothing is left due to fire.
         self.assertEqual(
             fire_due_scheduled_callbacks(platform=self.adapter),
-            {"fired": 1, "failed": 0},
+            {"fired": 0, "failed": 0},
         )
-        run = p.runs.get()
-        self.assertEqual(run.status, "completed")
-        self.assertEqual(StateStore(p, run).get("version"), 1)
+        run.refresh_from_db()
+        self.assertEqual(run.status, "cancelled")
+        self.assertIsNotNone(run.ended_at)
+        # Neither version ran: the run ended before its callback was due.
+        self.assertIsNone(StateStore(p, run).get("version"))
+        # The revision is still recorded for audit, and the new one is live.
         self.assertEqual(p.revisions.count(), 2)
+        self.assertEqual(run.revision.number, 1)
 
     def test_paused_runs_keep_timers_until_resumed(self):
         p = self.install(

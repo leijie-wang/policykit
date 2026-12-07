@@ -490,10 +490,18 @@ def build_deployment_context(community, platform=None):
 
 
 def install_script_policy(policy, platform=None, force=False):
-    """Publish an immutable revision and atomically replace only policy-wide listeners."""
+    """Publish a revision, cancel everything in flight, and rebuild the listeners.
+
+    Reinstalling ends every active run of this policy. The alternative -- letting
+    live runs finish on the code they started with -- is defensible, but it means
+    one reinstall leaves two versions of the policy running at once, and the
+    reader of a channel cannot tell which one answered them. Ending them is
+    blunt and legible: after an install, the only behaviour is the new one.
+    """
     from django.db import transaction
     from policyengine.models import Policy, PolicyRevision
-    from policyengine.runtime_models import default_capabilities
+    from policyengine.runtime_models import PolicyRun, default_capabilities
+    from policyengine.features.voting import close_run_votes
     import ast
 
     with transaction.atomic():
@@ -527,10 +535,32 @@ def install_script_policy(policy, platform=None, force=False):
             configuration=policy.configuration,
             capabilities=policy.capabilities,
         )
-        policy.subscriptions.filter(run__isnull=True).update(active=False)
+        # Stop every run of the previous revision, then retire ALL of this
+        # policy's listeners and timers -- run-scoped ones included. Leaving
+        # run-scoped subscriptions alive was the old behaviour and it made the
+        # outcome depend on where the author had put ctx.on: a run driven from
+        # setup() died, a run driven from run.on() carried on.
+        now = timezone.now()
+        in_flight = list(
+            policy.runs.filter(status__in=[PolicyRun.ACTIVE, PolicyRun.PAUSED])
+        )
+        for run in in_flight:
+            # Close each run's open votes through the feature, not in bulk: a
+            # cancelled run must not leave live buttons in the channel that
+            # nothing is listening to. This also greys out the Slack message.
+            close_run_votes(
+                PolicyRuntimeContext(
+                    policy, platform=platform, revision=run.revision, run=run
+                ),
+                run,
+            )
+        policy.runs.filter(pk__in=[run.pk for run in in_flight]).update(
+            status=PolicyRun.CANCELLED, ended_at=now
+        )
+        policy.subscriptions.update(active=False)
         policy.scheduled_callbacks.filter(
-            run__isnull=True, fired_at__isnull=True, cancelled_at__isnull=True
-        ).update(cancelled_at=timezone.now())
+            fired_at__isnull=True, cancelled_at__isnull=True
+        ).update(cancelled_at=now)
         ctx = PolicyRuntimeContext(
             policy, platform=platform, revision=revision, installing=True
         )

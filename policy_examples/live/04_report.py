@@ -28,7 +28,6 @@ def begin(event, ctx):
     run.state.set(key="report", value=text[len("report:"):].strip())
     run.state.set(key="reporter", value=event.actor_id)
     run.state.set(key="channel", value=event.data["channel_id"])
-    run.state.set(key="replies", value=0)
     # Policy-wide history: what this policy tracks across all its runs.
     ctx.store.increment(key="reports_total")
     ctx.store.increment(key="reports_by:" + event.actor_id)
@@ -49,8 +48,10 @@ def reply(event, ctx):
     if event.data.get("bot_id") or not event.actor_id:
         return
     text = event.data.get("text", "").strip().lower()
-    replies = (ctx.run.state.get(key="replies") or 0) + 1
-    ctx.run.state.set(key="replies", value=replies)
+    # Atomic, like the policy-scoped store: run state is the same StateStore
+    # with a run attached, so two replies arriving together cannot both read
+    # the old value.
+    replies = ctx.run.state.increment(key="replies")
     ctx.run.state.set(key="last_reply", value=text)
     if text == str(ctx.config.get("close_word", "resolved")).lower():
         ctx.run.state.set(key="outcome", value="resolved")

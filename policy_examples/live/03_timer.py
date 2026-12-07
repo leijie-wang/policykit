@@ -8,7 +8,11 @@ Configuration:
 """
 
 def setup(ctx):
-    ctx.on("slack.message", start, where={"data.channel_id": "__CHANNEL__"})
+    ctx.on(
+        event_type="slack.message",
+        handler=start,
+        where={"data.channel_id": "__CHANNEL__"},
+    )
 
 
 def delay(ctx):
@@ -21,18 +25,22 @@ def start(event, ctx):
     if event.data.get("text", "").strip().lower() != "pk timer":
         return
     seconds = delay(ctx)
-    run = ctx.runs.start("Delayed follow-up")
-    run.state.set("channel", event.data["channel_id"])
-    run.state.set("asked_by", event.actor_id)
+    run = ctx.runs.start(label="Delayed follow-up")
+    run.state.set(key="channel", value=event.data["channel_id"])
+    run.state.set(key="asked_by", value=event.actor_id)
     ctx.post_message(
-        event.data["channel_id"], f"Timer started. Back in {seconds}s."
+        target_id=event.data["channel_id"],
+        text=f"Timer started. Back in {seconds}s.",
     )
-    run.schedule(seconds, follow_up)
+    run.schedule(delay_seconds=seconds, func=follow_up)
 
 
 def follow_up(ctx):
-    channel = ctx.run.state.get("channel")
-    who = ctx.run.state.get("asked_by")
-    ctx.post_message(channel, f"Timer fired for <@{who}>. Run state survived.")
-    ctx.store.increment("timers_fired")
+    channel = ctx.run.state.get(key="channel")
+    who = ctx.run.state.get(key="asked_by")
+    ctx.post_message(
+        target_id=channel,
+        text=f"Timer fired for <@{who}>. Run state survived.",
+    )
+    ctx.store.increment(key="timers_fired")
     ctx.run.complete()

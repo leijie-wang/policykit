@@ -8,7 +8,11 @@ Configuration:
 """
 
 def setup(ctx):
-    ctx.on("slack.message", start, where={"data.channel_id": "__CHANNEL__"})
+    ctx.on(
+        event_type="slack.message",
+        handler=start,
+        where={"data.channel_id": "__CHANNEL__"},
+    )
 
 
 def start(event, ctx):
@@ -16,24 +20,28 @@ def start(event, ctx):
         return
     if event.data.get("text", "").strip().lower() != "pk vote":
         return
-    run = ctx.runs.start("Single-voter decision")
-    run.state.set("channel", event.data["channel_id"])
+    run = ctx.runs.start(label="Single-voter decision")
+    run.state.set(key="channel", value=event.data["channel_id"])
     vote = run.votes.open(
-        event.data["channel_id"], "Adopt the proposal?", ["yes", "no"]
+        target=event.data["channel_id"],
+        title="Adopt the proposal?",
+        options=["yes", "no"],
+        eligible_voters=None,  # None means every workspace member may vote
     )
-    vote.on(changed)
+    vote.on(handler=changed, event_type="vote.changed")
 
 
 def changed(event, ctx):
-    vote = ctx.votes.get(event.data["vote_id"])
+    vote = ctx.votes.get(vote_id=event.data["vote_id"])
     counts = vote.results()
     if sum(counts.values()) < int(ctx.config.get("threshold", 1)):
         return
     vote.close()
     winner = sorted(counts, key=lambda option: -counts[option])[0]
-    ctx.run.state.set("outcome", winner)
+    ctx.run.state.set(key="outcome", value=winner)
     ctx.post_message(
-        ctx.run.state.get("channel"), f"Vote closed. Result: {winner} ({counts})"
+        target_id=ctx.run.state.get(key="channel"),
+        text=f"Vote closed. Result: {winner} ({counts})",
     )
-    ctx.store.increment("votes_completed")
+    ctx.store.increment(key="votes_completed")
     ctx.run.complete()

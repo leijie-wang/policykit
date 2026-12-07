@@ -12,7 +12,11 @@ Configuration:
 """
 
 def setup(ctx):
-    ctx.on("slack.message", start, where={"data.channel_id": "__CHANNEL__"})
+    ctx.on(
+        event_type="slack.message",
+        handler=start,
+        where={"data.channel_id": "__CHANNEL__"},
+    )
 
 
 def start(event, ctx):
@@ -22,31 +26,32 @@ def start(event, ctx):
         return
     seconds = int(ctx.config.get("deadline_seconds", 20))
     threshold = int(ctx.config.get("threshold", 2))
-    run = ctx.runs.start("Vote with a deadline")
-    run.state.set("channel", event.data["channel_id"])
+    run = ctx.runs.start(label="Vote with a deadline")
+    run.state.set(key="channel", value=event.data["channel_id"])
     vote = run.votes.open(
-        event.data["channel_id"],
-        f"Deadline vote: approve? ({threshold} to decide, {seconds}s limit)",
-        ["approve", "reject"],
+        target=event.data["channel_id"],
+        title=f"Deadline vote: approve? ({threshold} to decide, {seconds}s limit)",
+        options=["approve", "reject"],
+        eligible_voters=None,
     )
-    run.state.set("vote_id", vote.id)
-    vote.on(changed)
-    run.schedule(seconds, deadline)
+    run.state.set(key="vote_id", value=vote.id)
+    vote.on(handler=changed, event_type="vote.changed")
+    run.schedule(delay_seconds=seconds, func=deadline)
 
 
 def changed(event, ctx):
-    vote = ctx.votes.get(event.data["vote_id"])
+    vote = ctx.votes.get(vote_id=event.data["vote_id"])
     counts = vote.results()
     if sum(counts.values()) < int(ctx.config.get("threshold", 2)):
         return
-    finish_vote(ctx, vote, "threshold")
+    finish_vote(ctx=ctx, vote=vote, reason="threshold")
 
 
 def deadline(ctx):
     if ctx.run.status != "active":
         return
-    vote = ctx.votes.get(ctx.run.state.get("vote_id"))
-    finish_vote(ctx, vote, "deadline")
+    vote = ctx.votes.get(vote_id=ctx.run.state.get(key="vote_id"))
+    finish_vote(ctx=ctx, vote=vote, reason="deadline")
 
 
 def finish_vote(ctx, vote, reason):
@@ -54,14 +59,17 @@ def finish_vote(ctx, vote, reason):
     vote.close()
     total = sum(counts.values())
     if total == 0:
-        ctx.post_message(ctx.run.state.get("channel"), "Closed by deadline: no quorum.")
-        ctx.run.state.set("outcome", "no_quorum")
+        ctx.post_message(
+            target_id=ctx.run.state.get(key="channel"),
+            text="Closed by deadline: no quorum.",
+        )
+        ctx.run.state.set(key="outcome", value="no_quorum")
     else:
         winner = sorted(counts, key=lambda option: -counts[option])[0]
-        ctx.run.state.set("outcome", winner)
+        ctx.run.state.set(key="outcome", value=winner)
         ctx.post_message(
-            ctx.run.state.get("channel"),
-            f"Closed by {reason}. Result: {winner} ({counts})",
+            target_id=ctx.run.state.get(key="channel"),
+            text=f"Closed by {reason}. Result: {winner} ({counts})",
         )
-    ctx.store.increment("deadline_votes_closed")
+    ctx.store.increment(key="deadline_votes_closed")
     ctx.run.complete()

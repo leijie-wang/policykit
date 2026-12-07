@@ -11,7 +11,11 @@ Configuration:
 """
 
 def setup(ctx):
-    ctx.on("slack.message", begin, where={"data.channel_id": "__CHANNEL__"})
+    ctx.on(
+        event_type="slack.message",
+        handler=begin,
+        where={"data.channel_id": "__CHANNEL__"},
+    )
 
 
 def begin(event, ctx):
@@ -20,19 +24,23 @@ def begin(event, ctx):
     text = event.data.get("text", "").strip()
     if not text.lower().startswith("report:"):
         return
-    run = ctx.runs.start("Report review")
-    run.state.set("report", text[len("report:"):].strip())
-    run.state.set("reporter", event.actor_id)
-    run.state.set("channel", event.data["channel_id"])
-    run.state.set("replies", 0)
+    run = ctx.runs.start(label="Report review")
+    run.state.set(key="report", value=text[len("report:"):].strip())
+    run.state.set(key="reporter", value=event.actor_id)
+    run.state.set(key="channel", value=event.data["channel_id"])
+    run.state.set(key="replies", value=0)
     # Policy-wide history: what this policy tracks across all its runs.
-    ctx.store.increment("reports_total")
-    ctx.store.increment("reports_by:" + event.actor_id)
+    ctx.store.increment(key="reports_total")
+    ctx.store.increment(key="reports_by:" + event.actor_id)
     # Only messages in this report's thread reach this run.
-    run.on("slack.message", reply, where={"data.thread_id": event.data["message_id"]})
+    run.on(
+        event_type="slack.message",
+        handler=reply,
+        where={"data.thread_id": event.data["message_id"]},
+    )
     ctx.post_message(
-        event.data["channel_id"],
-        "Report received. Reply in a thread on your message; say "
+        target_id=event.data["channel_id"],
+        text="Report received. Reply in a thread on your message; say "
         f"'{ctx.config.get('close_word', 'resolved')}' to close.",
     )
 
@@ -41,14 +49,16 @@ def reply(event, ctx):
     if event.data.get("bot_id") or not event.actor_id:
         return
     text = event.data.get("text", "").strip().lower()
-    replies = (ctx.run.state.get("replies") or 0) + 1
-    ctx.run.state.set("replies", replies)
-    ctx.run.state.set("last_reply", text)
+    replies = (ctx.run.state.get(key="replies") or 0) + 1
+    ctx.run.state.set(key="replies", value=replies)
+    ctx.run.state.set(key="last_reply", value=text)
     if text == str(ctx.config.get("close_word", "resolved")).lower():
-        ctx.run.state.set("outcome", "resolved")
+        ctx.run.state.set(key="outcome", value="resolved")
+        reporter = ctx.run.state.get(key="reporter")
         ctx.post_message(
-            ctx.run.state.get("channel"),
-            f"Report closed after {replies} repl(ies). "
-            f"Total reports from this person: {ctx.store.get('reports_by:' + ctx.run.state.get('reporter'))}",
+            target_id=ctx.run.state.get(key="channel"),
+            text=f"Report closed after {replies} repl(ies). "
+            f"Total reports from this person: "
+            f"{ctx.store.get(key='reports_by:' + reporter)}",
         )
         ctx.run.complete()

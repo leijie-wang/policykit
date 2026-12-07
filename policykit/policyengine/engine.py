@@ -96,7 +96,9 @@ def deliver_event(event, adapter=None, policy=None, raise_errors=False):
         if not events.matches(event, subscription.conditions):
             continue
         scope = event.data.get("scope", "platform")
-        if subscription.policy.kind != scope:
+        # Governance scope restricts requested operations. A constitutional run
+        # can still listen to ordinary Slack replies, buttons, or feature events.
+        if event.mode == "requested" and subscription.policy.kind != scope:
             continue
         delivery = None
         try:

@@ -69,7 +69,7 @@ def rehearse(script, scenarios, configuration=None):
         return result
 
 
-def generate(description, community, *, previous=None, report=None):
+def generate(description, community, *, configuration=None, previous=None, report=None):
     from coding_agent.authoring.views import call_model
 
     manifest = json.loads(
@@ -104,7 +104,7 @@ both behavior and non-behavior. Scenario assertions cannot execute Python.
         + "\nRuntime manifest:\n"
         + json.dumps(manifest)
     )
-    body = {"description": description, "community": community}
+    body = {"description": description, "community": community, "configuration": configuration or {}}
     if previous is not None:
         system += "\nRepair the script using the attached failed report. Return only {script:...}. The test scenarios are fixed and must not be weakened."
         body.update(previous_script=previous, test_report=report)
@@ -124,7 +124,8 @@ def execute(payload):
             if not capabilities()["live_generation"]:
                 raise ValueError("Live generation is disabled in backend configuration")
             artifact = generate(
-                payload["policy_text"], payload.get("community_context", {})
+                payload["policy_text"], payload.get("community_context", {}),
+                configuration=payload.get("configuration", {}),
             )
             script, scenarios = artifact.get("script"), artifact.get("scenarios")
         validate_scenarios(scenarios)
@@ -139,6 +140,7 @@ def execute(payload):
             repaired = generate(
                 payload["policy_text"],
                 payload.get("community_context", {}),
+                configuration=payload.get("configuration", {}),
                 previous=script,
                 report=report,
             )

@@ -275,8 +275,6 @@ def install(request, run_id):
             registry = install_script_policy(
                 policy, platform=InstallationAdapter(adapter)
             )
-            if not registry:
-                raise PolicyScriptError("Register event handlers before installation")
             if run.authoring_state is not None:
                 PolicyAuthoringState.objects.create(
                     policy=policy, data=run.authoring_state

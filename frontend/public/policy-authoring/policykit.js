@@ -5,7 +5,7 @@
 (() => {
   const nativeFetch = window.fetch.bind(window);
   const PK = { initialized: false, readOnly: true, context: {}, csrf: '', requests: 0,
-    allowProjection: false, lastRunId: null, lastArtifact: null, kind: "platform", generating: false, initialState: null };
+    allowProjection: false, lastRunId: null, lastArtifact: null, kind: "platform", configuration: {}, generating: false, initialState: null };
   const status = document.getElementById('pk-status');
   const parentMessage = (type, data = {}) => window.parent.postMessage({ source: 'policykit-authoring', type, ...data }, location.origin);
   function setStatus(text, error = false) { status.textContent = text; status.classList.toggle('error', error); }
@@ -107,6 +107,7 @@
     PK.initialized = true;
     PK.readOnly = data.readOnly;
     PK.kind = data.kind || "platform";
+    PK.configuration = data.configuration || {};
     PK.context = {...data.context, live_generation: data.context.live_generation && PK.kind === "platform"};
     PK.csrf = data.csrf;
     document.body.classList.toggle('pk-readonly', PK.readOnly);
@@ -164,7 +165,7 @@
     controls();
     try {
       PK.lastArtifact = null;
-      let run = await request('agent/runs', {mode: 'generate', policy_text: policyText, policy_name: S.lastPolicyName || defaultPolicyName(), policy_kind: PK.kind, authoring: snapshot()});
+      let run = await request('agent/runs', {mode: 'generate', policy_text: policyText, policy_name: S.lastPolicyName || defaultPolicyName(), policy_kind: PK.kind, configuration: PK.configuration, authoring: snapshot()});
       PK.lastRunId = run.id;
       const deadline = Date.now() + 700000;
       while (['queued', 'running'].includes(run.status)) {

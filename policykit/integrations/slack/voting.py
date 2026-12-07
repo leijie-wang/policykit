@@ -1,5 +1,8 @@
 """PolicyKit's Slack voting feature. Metagov only transports API calls/events."""
+import logging
 import uuid
+from django.db import transaction
+from policyengine.models import Policy, PolicyEvent
 from policyengine.features.models import Vote
 from policyengine.features.voting import (
     VotingProvider,
@@ -9,6 +12,7 @@ from policyengine.features.voting import (
 )
 
 PREFIX = "policykit.vote."
+logger = logging.getLogger(__name__)
 
 
 class SlackVotingProvider(VotingProvider):
@@ -99,11 +103,24 @@ def handle_interaction(slack, data, actor_id):
             "message_id": data.get("message_id"),
         }:
             continue
-        if record_ballot(vote, actor_id, action.get("value")):
-            SlackVotingProvider(slack).update(vote)
-            emit_vote_event(
-                vote,
-                "vote.changed",
-                actor_id=actor_id,
-                source_id=f"vote:{vote.pk}:{actor_id}:{action.get('action_ts', data.get('event_id', ''))}",
-            )
+        occurrence = action.get("action_ts") or data.get("event_id")
+        source_id = f"vote:{vote.pk}:{actor_id}:{occurrence}" if occurrence else ""
+        with transaction.atomic():
+            # A retried old click must not undo the voter's newer choice. Keep
+            # ballot mutation and its event receipt under the same owner lock.
+            Policy.objects.select_for_update().get(pk=vote.policy_id)
+            if source_id and PolicyEvent.objects.filter(
+                community=slack.community, source_id=source_id
+            ).exists():
+                continue
+            if record_ballot(vote, actor_id, action.get("value")):
+                emit_vote_event(
+                    vote, "vote.changed", actor_id=actor_id, source_id=source_id,
+                )
+                # The handler may close this vote. Render its final state, and
+                # never let a display failure discard an accepted ballot/event.
+                vote.refresh_from_db()
+                try:
+                    SlackVotingProvider(slack).update(vote)
+                except Exception:
+                    logger.warning("Could not refresh Slack vote %s", vote.pk, exc_info=True)

@@ -15,7 +15,7 @@ def normalize_event(event_type, data):
     value = dict(data)
     item = value.get("item", {})
     channel = value.get("channel_id") or value.get("channel") or item.get("channel")
-    timestamp = value.get("message_id") or value.get("ts") or item.get("ts")
+    timestamp = value.get("message_id") or value.get("ts") or item.get("ts") or value.get("timestamp")
     if channel:
         value["channel_id"] = channel
     if timestamp:

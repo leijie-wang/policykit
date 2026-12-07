@@ -1,0 +1,171 @@
+"""Cross-boundary regressions found during the architecture audit."""
+import json
+from unittest.mock import patch
+
+from django.test import SimpleTestCase, TestCase
+
+from coding_agent.runner import generate, rehearse
+from integrations.slack.models import SlackCommunity
+from integrations.slack.runtime import SlackPlatformAdapter
+from integrations.slack.voting import PREFIX, SlackVotingProvider, handle_interaction
+from policyengine.engine import deliver_event, record_event
+from policyengine.features.models import Vote
+from policyengine.models import Policy
+from policyengine.runtime_context import PolicyRuntimeContext
+from policyengine.script_runtime import install_script_policy
+from policyengine.state import StateStore
+from policyengine.tasks import fire_due_scheduled_callbacks
+from tests.test_script_runtime import FakePlatformAdapter
+from tests.utils import create_slack_community_and_user
+
+
+class RuntimeBoundaryTests(TestCase):
+    def setUp(self):
+        self.slack, self.user = create_slack_community_and_user()
+        self.adapter = FakePlatformAdapter()
+
+    def install(self, code, kind="platform"):
+        policy = Policy.objects.create(
+            community=self.slack.community, kind=kind, name="Audit", script_code=code
+        )
+        install_script_policy(policy, platform=self.adapter)
+        return policy
+
+    def test_constitutional_run_can_receive_slack_continuations(self):
+        policy = self.install(
+            'def setup(ctx): pass\ndef reply(event, ctx):\n    ctx.run.state.set("reply", event.data["text"])',
+            kind="constitution",
+        )
+        ctx = PolicyRuntimeContext(policy, platform=self.adapter)
+        run = ctx.runs.start("Review a rule change")
+        run.on("slack.message", "reply", where={"data.thread_id": "review-1"})
+        event = record_event(
+            self.slack.community, "slack.message",
+            {"scope": "platform", "thread_id": "review-1", "text": "I agree"},
+            platform=self.slack,
+        )
+        deliver_event(event, adapter=self.adapter, raise_errors=True)
+        self.assertEqual(run.state.get("reply"), "I agree")
+
+    def test_governed_requests_still_respect_policy_scope(self):
+        code = 'def setup(ctx):\n    ctx.on("*", receive)\ndef receive(event, ctx):\n    ctx.store.increment("received")'
+        platform = self.install(code)
+        constitution = self.install(code, kind="constitution")
+        event = record_event(
+            self.slack.community, "constitution.example", {"scope": "constitution"},
+            mode="requested",
+        )
+        deliver_event(event, adapter=self.adapter, raise_errors=True)
+        self.assertIsNone(StateStore(platform).get("received"))
+        self.assertEqual(StateStore(constitution).get("received"), 1)
+
+    def test_run_timer_uses_its_originating_workspace(self):
+        SlackCommunity.objects.create(
+            community=self.slack.community, team_id="OTHER_WORKSPACE", community_name="Other"
+        )
+        policy = self.install(
+            'def setup(ctx): pass\ndef remind(ctx):\n    ctx.post_message("C1", "Reminder")'
+        )
+        origin = record_event(self.slack.community, "slack.message", {}, platform=self.slack)
+        ctx = PolicyRuntimeContext(policy, event=origin)
+        run = ctx.runs.start("Discussion")
+        run.schedule(0, "remind")
+        with patch.object(SlackCommunity, "_make_generic_api_call", autospec=True,
+                          return_value={"ts": "posted"}) as transport:
+            result = fire_due_scheduled_callbacks()
+        self.assertEqual(result, {"fired": 1, "failed": 0})
+        self.assertEqual(transport.call_args.args[0].pk, self.slack.pk)
+
+
+class RehearsalBoundaryTests(SimpleTestCase):
+    def test_generation_and_repair_receive_configuration(self):
+        with patch("coding_agent.authoring.views.call_model", return_value={}) as model:
+            for options in ({}, {"previous": "old script", "report": {"all_passed": False}}):
+                generate("Description", {}, configuration={"quorum": 3}, **options)
+                body = json.loads(model.call_args.args[0][0]["content"][0]["text"])
+                self.assertEqual(body["configuration"], {"quorum": 3})
+
+    def scenario(self, **values):
+        return {
+            "name": "Runtime parity",
+            "community_setup": {"channels": [{"id": "C1", "name": "general"}], "users": []},
+            "events": [], "time_limit": 10, **values,
+        }
+
+    def test_message_and_thread_identity_match_incoming_slack_events(self):
+        script = '''def setup(ctx):
+    ctx.on("slack.message", start, where={"data.text": "start"})
+def start(event, ctx):
+    run = ctx.runs.start("Thread")
+    run.on("slack.message", reply, where={"data.thread_id": event.data["message_id"]})
+def reply(event, ctx):
+    ctx.run.state.set("reply", event.data["text"])
+    ctx.run.complete()
+'''
+        scenario = self.scenario(
+            events=[
+                {"type": "message_posted", "at": 0, "data": {"channel_id": "C1", "timestamp": "root-1", "text": "start"}},
+                {"type": "slack.message", "at": 1, "data": {"channel_id": "C1", "timestamp": "reply-1", "thread_ts": "root-1", "text": "done"}},
+            ],
+            assertions=[
+                {"type": "run_count", "expected": {"count": 1}},
+                {"type": "run_status", "expected": {"run": 0, "status": "completed"}},
+                {"type": "run_state_equals", "expected": {"run": 0, "key": "reply", "value": "done"}},
+            ],
+        )
+        report = rehearse(script, [scenario])
+        self.assertTrue(report["all_passed"], report)
+
+    def test_timer_only_automation_can_be_rehearsed(self):
+        script = 'def setup(ctx):\n    ctx.schedule(5, remind)\ndef remind(ctx):\n    ctx.post_message("C1", "Reminder")'
+        report = rehearse(script, [self.scenario(assertions=[
+            {"type": "message_count", "expected": {"channel_id": "C1", "contains": "Reminder", "count": 1}},
+        ])])
+        self.assertTrue(report["all_passed"], report)
+
+
+class VotingDeliveryTests(TestCase):
+    def setUp(self):
+        self.slack, self.user = create_slack_community_and_user()
+        transport = patch.object(SlackCommunity, "_make_generic_api_call", return_value={"channel": "C1", "ts": "poll-1"})
+        transport.start()
+        self.addCleanup(transport.stop)
+        self.policy = Policy.objects.create(
+            community=self.slack.community, kind="platform", name="Vote notifications",
+            script_code='def setup(ctx):\n    ctx.on("vote.changed", changed)\ndef changed(event, ctx):\n    ctx.store.increment("notifications")',
+        )
+        adapter = SlackPlatformAdapter(self.slack.community)
+        install_script_policy(self.policy, platform=adapter)
+        ctx = PolicyRuntimeContext(self.policy, platform=adapter)
+        vote = ctx.votes.open("C1", "Choose", ["a", "b"])
+        self.vote = Vote.objects.get(pk=vote.id)
+
+    def cast(self, value, timestamp):
+        handle_interaction(self.slack, {
+            **self.vote.binding,
+            "actions": [{"action_id": PREFIX + str(self.vote.pk) + ".0", "value": value, "action_ts": timestamp}],
+        }, "U1")
+
+    def test_display_failure_does_not_lose_the_ballot_event(self):
+        with patch.object(SlackVotingProvider, "update", side_effect=RuntimeError("Slack unavailable")):
+            self.cast("a", "first")
+        self.assertEqual(self.vote.ballots.get().value, "a")
+        self.assertEqual(StateStore(self.policy).get("notifications"), 1)
+
+    def test_retried_old_click_cannot_overwrite_a_newer_ballot(self):
+        self.cast("a", "first")
+        self.cast("b", "second")
+        self.cast("a", "first")
+        self.assertEqual(self.vote.ballots.get().value, "b")
+        self.assertEqual(StateStore(self.policy).get("notifications"), 2)
+
+    def test_display_failure_does_not_prevent_vote_closure(self):
+        self.policy.script_code += '\ndef closed(event, ctx):\n    ctx.store.set("closed", True)'
+        install_script_policy(self.policy, platform=SlackPlatformAdapter(self.slack.community), force=True)
+        ctx = PolicyRuntimeContext(self.policy, platform=SlackPlatformAdapter(self.slack.community))
+        vote = ctx.votes.get(str(self.vote.pk))
+        vote.on("closed", event_type="vote.closed")
+        with patch.object(SlackVotingProvider, "update", side_effect=RuntimeError("Slack unavailable")):
+            vote.close()
+        self.assertEqual(vote.status, "closed")
+        self.assertTrue(StateStore(self.policy).get("closed"))

@@ -7,13 +7,14 @@ const generatedCode = exampleCode + "\n# Generated and tested\n";
 
 async function fixture(
   page: Page,
-  { live = false, installed = false, failed = false } = {},
+  { live = false, installed = false, failed = false, configuration = {} } = {},
 ) {
   let policy = {
     id: 501,
     name: "Message review",
     description: "Review messages",
     kind: "platform",
+    configuration,
     runtime: "policykit-script-v2",
     is_active: installed,
     initialized: installed,
@@ -319,6 +320,18 @@ test("generation is manual, queues once, and saving the tested draft does not in
   expect(f.getPolicy().script_code).toBe(generatedCode);
   expect(f.calls.some((c) => c.path.endsWith("/install"))).toBe(false);
   expect(f.errors).toEqual([]);
+});
+
+test("generation preserves the saved draft configuration", async ({ page }) => {
+  const f = await fixture(page, { live: true, configuration: { quorum: 3 } });
+  await page.goto("/policies/501");
+  const ui = frame(page);
+  await ui.locator('[data-view="blocks"]').click();
+  await ui.locator("#summary-generate-btn").click();
+  await ui.locator("#name-modal-confirm").click();
+  await expect(ui.locator("#code-modal-pre")).toContainText("# Generated and tested");
+  const request = f.calls.find((call) => call.path.endsWith("/runs"));
+  expect(request?.data.configuration).toEqual({ quorum: 3 });
 });
 
 test("narrow layouts remain contained and a missing backend key disables live actions", async ({

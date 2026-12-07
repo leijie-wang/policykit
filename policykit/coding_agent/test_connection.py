@@ -77,6 +77,7 @@ class ConnectedPipelineTests(TestCase):
                     "mode": "generate",
                     "policy_text": self.example["policy_text"],
                     "policy_name": "Report helper",
+                    "configuration": {"quorum": 3},
                     "authoring": STATE,
                 },
                 content_type="application/json",
@@ -89,6 +90,7 @@ class ConnectedPipelineTests(TestCase):
         ), patch("coding_agent.runner.generate", return_value=artifact) as generate:
             execute_run(str(run.pk))
             generate.assert_called_once()
+            self.assertEqual(generate.call_args.kwargs["configuration"], {"quorum": 3})
         run.refresh_from_db()
         self.assertEqual(run.result["runtime"], RUNTIME)
         self.assertEqual(run.status, "completed", run.result)
@@ -97,6 +99,7 @@ class ConnectedPipelineTests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         policy = Policy.objects.get(pk=response.json()["policy_id"])
         self.assertEqual(policy.script_code, self.example["script"])
+        self.assertEqual(policy.configuration, {"quorum": 3})
         self.assertTrue(policy.initialized and policy.is_active)
         self.assertEqual(PolicyAuthoringState.objects.get(policy=policy).data, STATE)
         self.assertEqual(self.install(run).status_code, 200)
@@ -150,6 +153,24 @@ class ConnectedPipelineTests(TestCase):
         run.community = other.community
         run.save()
         self.assertEqual(self.install(run).status_code, 404)
+
+    def test_timer_only_tested_script_can_install(self):
+        result = execute({
+            "mode": "supplied",
+            "script": 'def setup(ctx):\n    ctx.schedule(5, remind)\ndef remind(ctx):\n    ctx.post_message("C_GENERAL", "Reminder")',
+            "scenarios": [{
+                "name": "Scheduled reminder",
+                "community_setup": {"channels": [{"id": "C_GENERAL", "name": "general"}], "users": []},
+                "events": [], "time_limit": 10,
+                "assertions": [{"type": "message_count", "expected": {"channel_id": "C_GENERAL", "contains": "Reminder", "count": 1}}],
+            }],
+        })
+        self.assertEqual(result["status"], "completed", result)
+        response = self.install(self.saved_run(result))
+        self.assertEqual(response.status_code, 201, response.content)
+        policy = Policy.objects.get(pk=response.json()["policy_id"])
+        self.assertEqual(policy.scheduled_callbacks.count(), 1)
+        self.assertFalse(policy.subscriptions.exists())
 
     def test_unsubscribed_slack_events_are_acknowledged_without_proposals(self):
         Policy.objects.all().update(is_active=False)

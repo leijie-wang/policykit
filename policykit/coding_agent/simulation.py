@@ -220,10 +220,6 @@ def simulate(script, scenarios, configuration=None):
                     )
                 try:
                     script_runtime.install_script_policy(policy, platform=adapter)
-                    if not policy.handler_registry:
-                        raise ValueError(
-                            "setup(ctx) did not register any event handlers"
-                        )
                     indexed = sorted(
                         enumerate(scenario.get("events", [])),
                         key=lambda pair: pair[1].get("at", 0),
@@ -281,10 +277,12 @@ def simulate(script, scenarios, configuration=None):
                                 slack, payload, event.get("actor_id", "")
                             )
                         else:
+                            from integrations.slack.handlers import normalize_event
+
                             engine.receive_event(
                                 slack.community,
                                 event["type"],
-                                {**data, "timestamp": timestamp},
+                                normalize_event(event["type"], {**data, "timestamp": timestamp}),
                                 platform=slack,
                                 actor_id=event.get("actor_id", ""),
                                 source_id=f"fixture:{index}",

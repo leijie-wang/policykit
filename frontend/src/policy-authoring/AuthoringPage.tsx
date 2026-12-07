@@ -104,6 +104,7 @@ function OriginalAuthoring({
       hasCode: !!policy,
       context,
       kind: latest.current.kind,
+      configuration: policy?.configuration || {},
       readOnly,
       csrf: session?.csrf_token,
     });

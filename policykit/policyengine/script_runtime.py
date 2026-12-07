@@ -586,6 +586,7 @@ def run_scheduled_callback(row, platform=None):
         platform=platform,
         revision=row.revision,
         run=row.run,
+        event=row.run.trigger_event if row.run_id else None,
         request=row.request,
     )
     try:

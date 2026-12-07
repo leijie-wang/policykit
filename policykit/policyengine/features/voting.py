@@ -164,7 +164,6 @@ def close(ctx, vote, emit=True):
     )
     vote.refresh_from_db()
     if changed:
-        ctx._platform.voting_provider().update(vote)
         if emit:
             emit_vote_event(
                 vote,
@@ -172,6 +171,10 @@ def close(ctx, vote, emit=True):
                 source_id=f"vote:{vote.pk}:closed",
                 adapter=ctx._platform,
             )
+        try:
+            ctx._platform.voting_provider().update(vote)
+        except Exception as exc:
+            ctx.log(f"Vote closed locally; platform display update failed: {exc}", "warning")
     return tally(vote)
 
 

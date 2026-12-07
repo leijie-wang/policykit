@@ -14,7 +14,7 @@ def setup(ctx):
         handler=begin,
         where={
             "data.channel_id": ctx.config["channel"],
-            "data.text": {"iprefix": "report:"},
+            "data.text": {"starts_with_any_case": "report:"},
             "author": "member",
         },
     )
@@ -80,12 +80,31 @@ platform. Keeping the prefix is what makes that difference visible in the
 filter, and it means there is exactly one spelling to learn: if the handler
 reads `event.data["thread_id"]`, the filter says `"data.thread_id"`.
 
-A filter takes **one operator per field** -- a bare scalar for type-strict
-equality, or `{"in": [...]}`, `{"not": value}` (also a list, for none-of),
-`{"prefix": text}`, `{"iprefix": text}`, `{"contains": text}`,
-`{"icontains": text}`, `{"exists": true|false}`. Text comparison is
-case-sensitive unless the operator starts with `i`, because routing should not
-fold case invisibly.
+A filter takes **one operator per field**, and each one is named as the
+predicate it is:
+
+| operator | true when |
+|---|---|
+| a bare scalar | the field equals it, same type and same case |
+| `{"one_of": [...]}` | the field equals one of these |
+| `{"is_not": value}` | the field does not equal it (also takes a list, for none-of) |
+| `{"starts_with": text}` | the text begins with this, same case |
+| `{"starts_with_any_case": text}` | the text begins with this, any case |
+| `{"contains": text}` | this appears anywhere in the text, same case |
+| `{"contains_any_case": text}` | this appears anywhere, any case |
+| `{"exists": true/false}` | the field is present (or absent) at all |
+
+Matching is case-sensitive unless the name says `any_case`, because an id that
+differs in case is a different id, while a command somebody typed is not.
+Nothing folds case invisibly, and nothing is abbreviated: `one_of` was `in`,
+which in Python means substring on strings and so read as a second
+`contains`; `is_not` was `not`, which read as negating something; and the
+`any_case` pair was `iprefix`/`icontains`, where the `i` is grep's convention
+and nobody else's.
+
+An operator this engine does not recognise **fails** its condition rather than
+passing it, so a filter stored by an older version stops working loudly
+instead of matching everything.
 
 Equality conditions are indexed in `SubscriptionFilter` and pruned by the
 database, so a channel with many listening policies does not load all of them

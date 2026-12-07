@@ -23,7 +23,7 @@ def setup(ctx):
         handler=start,
         where={
             "data.channel_id": ctx.config["channel"],
-            "data.text": {"iprefix": "pk timer"},
+            "data.text": {"starts_with_any_case": "pk timer"},
             # One condition instead of two: not a bot (so this policy never
             # answers its own output) and not a system event.
             "author": "member",
@@ -87,7 +87,7 @@ def start(event, ctx):
         handler=cancel,
         where={
             "data.channel_id": event.data["channel_id"],
-            "data.text": {"iprefix": "pk cancel"},
+            "data.text": {"starts_with_any_case": "pk cancel"},
             "author": "member",
         },
     )

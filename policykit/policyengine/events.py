@@ -27,13 +27,35 @@ SCALARS = (str, int, float, bool, type(None))
 # and `or` nesting, and then the filter has become a worse Python than the
 # handler it was meant to keep small.
 #
-# Equality, `in` and `not` are case-sensitive, because they compare identity:
-# a channel or user id that differs in case is a different thing. The text
-# operators come in both forms, and the `i` variants exist because the first
-# real use of `prefix` was command routing, where `Pk Ping` should still reach
-# the policy. Picking one is better than folding case invisibly.
-OPERATORS = ("in", "prefix", "iprefix", "contains", "icontains", "exists", "not")
-TEXT_OPERATORS = ("prefix", "iprefix", "contains", "icontains")
+# Every operator is named as the predicate it is, in words, because a filter
+# is the one part of a policy that a reader cannot step through. `one_of` was
+# `in`, which in Python means substring on strings and so read as a second
+# `contains`; `is_not` was `not`, which read as boolean negation of something;
+# and the case-insensitive pair was `iprefix`/`icontains`, where the `i` is
+# grep's convention and nobody else's.
+#
+# Equality, `one_of` and `is_not` are case-sensitive, because they compare
+# identity: a channel or user id that differs in case is a different thing.
+# Text matching comes in both forms rather than folding case invisibly, since
+# the first real use was command routing, where `Pk Ping` should still reach
+# the policy but a channel id should never match loosely.
+OPERATORS = (
+    "one_of",
+    "is_not",
+    "starts_with",
+    "starts_with_any_case",
+    "contains",
+    "contains_any_case",
+    "exists",
+)
+TEXT_OPERATORS = (
+    "starts_with",
+    "starts_with_any_case",
+    "contains",
+    "contains_any_case",
+)
+ANY_CASE = ("starts_with_any_case", "contains_any_case")
+FROM_THE_START = ("starts_with", "starts_with_any_case")
 
 
 # `author` is derived rather than carried on the row (see author_of), but it
@@ -50,9 +72,7 @@ def validate_conditions(conditions):
             or field not in TOP_LEVEL_FIELDS
             and not field.startswith("data.")
         ):
-            raise ValueError(
-                f"Filter fields are {', '.join(TOP_LEVEL_FIELDS)}, or data.<field>"
-            )
+            raise ValueError(unknown_field(field))
         if any(
             not part.isidentifier() or part.startswith("_") for part in field.split(".")
         ):
@@ -67,25 +87,42 @@ def validate_conditions(conditions):
                 + ", ".join(OPERATORS)
             )
         operator, operand = next(iter(expected.items()))
-        if operator == "in":
+        if operator == "one_of":
             if not isinstance(operand, list) or len(operand) > 100:
-                raise ValueError("{'in': [...]} takes a list of at most 100 values")
+                raise ValueError("{'one_of': [...]} takes a list of at most 100 values")
             if any(type(v) not in SCALARS for v in operand):
                 raise ValueError("Filters compare JSON scalar values")
-        elif operator == "not":
+        elif operator == "is_not":
             values = operand if isinstance(operand, list) else [operand]
             if len(values) > 100 or any(type(v) not in SCALARS for v in values):
-                raise ValueError("{'not': value} takes a scalar or a list of scalars")
+                raise ValueError("{'is_not': value} takes a scalar or a list of scalars")
         elif operator == "exists":
             if not isinstance(operand, bool):
                 raise ValueError("{'exists': true} or {'exists': false}")
-        else:  # prefix, iprefix, contains, icontains
+        else:  # the text operators
             if not isinstance(operand, str) or not 1 <= len(operand) <= 255:
                 raise ValueError(
                     f"{{'{operator}': text}} takes 1-255 characters of text"
                 )
     json.dumps(conditions, allow_nan=False)
     return conditions
+
+
+def unknown_field(field):
+    """Name the rule, then guess what the author meant.
+
+    Writing "channel_id" for "data.channel_id" is the one mistake the split
+    between the engine's fields and the platform's invites, so the error that
+    catches it should also fix it.
+    """
+    guess = ""
+    if isinstance(field, str) and not field.startswith("data."):
+        guess = f" Did you mean 'data.{field}'?"
+    return (
+        "A filter field is a path on the event your handler receives: "
+        f"{', '.join(TOP_LEVEL_FIELDS)} are the engine's own, and data.<field> "
+        f"is this event type's platform payload (event.data[...]).{guess}"
+    )
 
 
 def resolve(event_root, field):
@@ -184,12 +221,12 @@ def failures(event, conditions, limit=None):
             # Every other operator needs a value to talk about.
             if reject(field, operator, operand, found, value):
                 break
-        elif operator == "in":
+        elif operator == "one_of":
             if not any(same(value, v) for v in operand) and reject(
                 field, operator, operand, found, value
             ):
                 break
-        elif operator == "not":
+        elif operator == "is_not":
             values = operand if isinstance(operand, list) else [operand]
             if any(same(value, v) for v in values) and reject(
                 field, operator, operand, found, value
@@ -202,16 +239,23 @@ def failures(event, conditions, limit=None):
                 continue
             subject, wanted = (
                 (value.casefold(), operand.casefold())
-                if operator.startswith("i")
+                if operator in ANY_CASE
                 else (value, operand)
             )
             ok = (
                 subject.startswith(wanted)
-                if operator in ("prefix", "iprefix")
+                if operator in FROM_THE_START
                 else wanted in subject
             )
             if not ok and reject(field, operator, operand, found, value):
                 break
+        elif reject(field, operator, operand, found, value):
+            # An operator this version does not know fails the condition
+            # rather than passing it. validate_conditions guards registration,
+            # so this is for stored JSON written by an older engine: a filter
+            # nobody can evaluate must not become a filter that matches
+            # everything.
+            break
     return found_failures
 
 

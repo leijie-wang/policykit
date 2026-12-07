@@ -86,7 +86,7 @@ def reply(event, ctx):
     def test_broad_subscription_keeps_complex_logic_in_script(self):
         p = self.install(
             """def setup(ctx):
-    ctx.on("slack.message", receive, where={"data.channel_id": {"in": ["C1", "C2"]}})
+    ctx.on("slack.message", receive, where={"data.channel_id": {"one_of": ["C1", "C2"]}})
 def receive(event, ctx):
     if event.data["text"].lower().endswith("accepted"):
         ctx.store.increment("matched")

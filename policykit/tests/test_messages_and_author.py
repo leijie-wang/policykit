@@ -67,8 +67,13 @@ class AuthorTests(TestCase):
 
     def test_author_is_an_accepted_filter_field(self):
         validate_conditions({"author": "member"})
-        with self.assertRaisesMessage(ValueError, "Filter fields are author"):
+        with self.assertRaisesMessage(ValueError, "path on the event"):
             validate_conditions({"nonsense": 1})
+
+    def test_a_field_missing_its_data_prefix_is_told_what_to_write(self):
+        """The one mistake the engine/platform split invites, fixed in the error."""
+        with self.assertRaisesMessage(ValueError, "Did you mean 'data.channel_id'?"):
+            validate_conditions({"channel_id": "C1"})
 
     def test_a_policy_filtering_on_author_ignores_its_own_output(self):
         policy = Policy.objects.create(

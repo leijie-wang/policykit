@@ -152,7 +152,7 @@ class DiagnosticsTests(TestCase):
         policy = self.install(
             'def setup(ctx):\n'
             '    ctx.on(event_type="slack.message", handler=note,'
-            ' where={"data.channel_id": "C1", "data.text": {"prefix": "pk vote"}})\n'
+            ' where={"data.channel_id": "C1", "data.text": {"starts_with": "pk vote"}})\n'
             'def note(event, ctx):\n'
             '    ctx.store.increment("seen")\n'
         )
@@ -166,7 +166,7 @@ class DiagnosticsTests(TestCase):
             row.detail["failed"],
             {
                 "field": "data.text",
-                "operator": "prefix",
+                "operator": "starts_with",
                 "expected": "pk vote",
                 "actual": "pk vot",
                 "present": True,
@@ -178,7 +178,7 @@ class DiagnosticsTests(TestCase):
         policy = self.install(
             'def setup(ctx):\n'
             '    ctx.on(event_type="slack.message", handler=note,'
-            ' where={"data.channel_id": "C1", "data.text": {"prefix": "pk deadline"}})\n'
+            ' where={"data.channel_id": "C1", "data.text": {"starts_with": "pk deadline"}})\n'
             'def note(event, ctx):\n'
             '    ctx.store.increment("seen")\n'
         )
@@ -221,7 +221,7 @@ class DiagnosticsTests(TestCase):
         policy = self.install(
             'def setup(ctx):\n'
             '    ctx.on(event_type="slack.message", handler=note,'
-            ' where={"data.channel_id": "C9", "data.text": {"prefix": "pk vote"}})\n'
+            ' where={"data.channel_id": "C9", "data.text": {"starts_with": "pk vote"}})\n'
             'def note(event, ctx):\n'
             '    ctx.store.increment("seen")\n'
         )

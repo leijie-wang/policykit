@@ -147,7 +147,9 @@ def is_near(report):
     channel id or vote id shares no prefix with the right one, and that is
     the case most worth hearing about.
     """
-    if report["operator"] not in ("prefix", "iprefix", "contains", "icontains"):
+    from policyengine.events import TEXT_OPERATORS
+
+    if report["operator"] not in TEXT_OPERATORS:
         return True
     actual, expected = report["actual"], report["expected"]
     if not isinstance(actual, str) or not isinstance(expected, str):

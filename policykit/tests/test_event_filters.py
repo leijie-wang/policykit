@@ -36,6 +36,24 @@ class FilterSemanticsTests(TestCase):
             f"{conditions} against {data}",
         )
 
+    def test_an_unknown_operator_fails_its_condition_rather_than_passing(self):
+        """A filter nobody can evaluate must not become a filter that matches all.
+
+        validate_conditions refuses an unknown operator at registration, so
+        this is about stored JSON: conditions written by an older engine, or
+        hand-edited. Before, the matching chain simply had no branch for them
+        and fell through to "nothing rejected it", which is fail-open on the
+        one code path that decides whether a policy runs.
+        """
+        stale = {"data.text": {"iprefix": "pk vote"}}
+        with self.assertRaises(ValueError):
+            events.validate_conditions(stale)
+        self.assertIs(events.matches(fake_event({"text": "pk vote"}), stale), False)
+        self.assertEqual(
+            events.failures(fake_event({"text": "pk vote"}), stale)[0]["operator"],
+            "iprefix",
+        )
+
     def test_equality_is_type_strict(self):
         self.assertMatch({"data.n": 1}, {"n": 1}, True)
         self.assertMatch({"data.n": 1}, {"n": 1.0}, False)
@@ -50,27 +68,27 @@ class FilterSemanticsTests(TestCase):
         self.assertMatch({"data.a.b": "x"}, {"a": "not a dict"}, False)
 
     def test_in(self):
-        self.assertMatch({"data.c": {"in": ["a", "b"]}}, {"c": "b"}, True)
-        self.assertMatch({"data.c": {"in": ["a", "b"]}}, {"c": "z"}, False)
-        self.assertMatch({"data.c": {"in": [1]}}, {"c": True}, False)
-        self.assertMatch({"data.c": {"in": ["a"]}}, {}, False)
+        self.assertMatch({"data.c": {"one_of": ["a", "b"]}}, {"c": "b"}, True)
+        self.assertMatch({"data.c": {"one_of": ["a", "b"]}}, {"c": "z"}, False)
+        self.assertMatch({"data.c": {"one_of": [1]}}, {"c": True}, False)
+        self.assertMatch({"data.c": {"one_of": ["a"]}}, {}, False)
 
     def test_prefix_and_contains(self):
-        self.assertMatch({"data.t": {"prefix": "report:"}}, {"t": "report: x"}, True)
-        self.assertMatch({"data.t": {"prefix": "report:"}}, {"t": "a report:"}, False)
+        self.assertMatch({"data.t": {"starts_with": "report:"}}, {"t": "report: x"}, True)
+        self.assertMatch({"data.t": {"starts_with": "report:"}}, {"t": "a report:"}, False)
         # Case-sensitive on purpose: routing does not silently fold case.
-        self.assertMatch({"data.t": {"prefix": "report:"}}, {"t": "Report: x"}, False)
+        self.assertMatch({"data.t": {"starts_with": "report:"}}, {"t": "Report: x"}, False)
         self.assertMatch({"data.t": {"contains": "@here"}}, {"t": "hi @here!"}, True)
         self.assertMatch({"data.t": {"contains": "@here"}}, {"t": "hi"}, False)
         # A non-string value never matches a text operator.
-        self.assertMatch({"data.t": {"prefix": "1"}}, {"t": 123}, False)
+        self.assertMatch({"data.t": {"starts_with": "1"}}, {"t": 123}, False)
 
     def test_case_insensitive_text_operators(self):
-        self.assertMatch({"data.t": {"iprefix": "pk ping"}}, {"t": "PK Ping"}, True)
-        self.assertMatch({"data.t": {"iprefix": "pk ping"}}, {"t": "pk pong"}, False)
-        self.assertMatch({"data.t": {"icontains": "@HERE"}}, {"t": "hi @here"}, True)
-        self.assertMatch({"data.t": {"icontains": "@here"}}, {"t": "hi"}, False)
-        self.assertMatch({"data.t": {"iprefix": "a"}}, {"t": 1}, False)
+        self.assertMatch({"data.t": {"starts_with_any_case": "pk ping"}}, {"t": "PK Ping"}, True)
+        self.assertMatch({"data.t": {"starts_with_any_case": "pk ping"}}, {"t": "pk pong"}, False)
+        self.assertMatch({"data.t": {"contains_any_case": "@HERE"}}, {"t": "hi @here"}, True)
+        self.assertMatch({"data.t": {"contains_any_case": "@here"}}, {"t": "hi"}, False)
+        self.assertMatch({"data.t": {"starts_with_any_case": "a"}}, {"t": 1}, False)
 
     def test_exists(self):
         self.assertMatch({"data.bot_id": {"exists": False}}, {"text": "hi"}, True)
@@ -80,28 +98,28 @@ class FilterSemanticsTests(TestCase):
         self.assertMatch({"data.x": {"exists": True}}, {"x": None}, True)
 
     def test_not(self):
-        self.assertMatch({"data.sub": {"not": "bot_message"}}, {"sub": "x"}, True)
-        self.assertMatch({"data.sub": {"not": "bot_message"}}, {"sub": "bot_message"}, False)
-        self.assertMatch({"data.sub": {"not": ["a", "b"]}}, {"sub": "c"}, True)
-        self.assertMatch({"data.sub": {"not": ["a", "b"]}}, {"sub": "a"}, False)
+        self.assertMatch({"data.sub": {"is_not": "bot_message"}}, {"sub": "x"}, True)
+        self.assertMatch({"data.sub": {"is_not": "bot_message"}}, {"sub": "bot_message"}, False)
+        self.assertMatch({"data.sub": {"is_not": ["a", "b"]}}, {"sub": "c"}, True)
+        self.assertMatch({"data.sub": {"is_not": ["a", "b"]}}, {"sub": "a"}, False)
         # `not` still requires the field to be present; use exists for absence.
-        self.assertMatch({"data.sub": {"not": "a"}}, {}, False)
+        self.assertMatch({"data.sub": {"is_not": "a"}}, {}, False)
 
     def test_top_level_fields(self):
         self.assertMatch({"actor_id": "U1"}, {}, True)
         self.assertMatch({"actor_id": "U2"}, {}, False)
-        self.assertMatch({"mode": {"in": ["observed", "requested"]}}, {}, True)
+        self.assertMatch({"mode": {"one_of": ["observed", "requested"]}}, {}, True)
 
     def test_rejected_filters(self):
         for bad in [
             {"data.t": {"regex": ".*"}},
             {"data.t": {"gt": 3}},
-            {"data.t": {"prefix": "a", "contains": "b"}},
+            {"data.t": {"starts_with": "a", "contains": "b"}},
             {"data.t": {"exists": "yes"}},
-            {"data.t": {"prefix": ""}},
-            {"data.t": {"prefix": "x" * 256}},
-            {"data.t": {"in": "notalist"}},
-            {"data.t": {"not": {"nested": 1}}},
+            {"data.t": {"starts_with": ""}},
+            {"data.t": {"starts_with": "x" * 256}},
+            {"data.t": {"one_of": "notalist"}},
+            {"data.t": {"is_not": {"nested": 1}}},
             {"data.t": [1, 2]},
             {"data._secret": "x"},
             {"other": "x"},
@@ -154,10 +172,10 @@ class PruningStaysConservativeTests(TestCase):
             {"data.channel_id": "C1"},
             {"data.channel_id": "C2"},
             {"data.channel_id": "C1", "actor_id": "U1"},
-            {"data.channel_id": {"in": ["C1", "C9"]}},
-            {"data.text": {"prefix": "report:"}},
+            {"data.channel_id": {"one_of": ["C1", "C9"]}},
+            {"data.text": {"starts_with": "report:"}},
             {"data.bot_id": {"exists": False}},
-            {"data.channel_id": "C1", "data.text": {"prefix": "pk "}},
+            {"data.channel_id": "C1", "data.text": {"starts_with": "pk "}},
             {"data.n": 1},
             {},
         ]
@@ -204,7 +222,7 @@ class PruningStaysConservativeTests(TestCase):
         )
         # An operator is not equality, so it indexes nothing and is left to
         # matches(); the subscription must still receive its events.
-        text_only = self.subscribe({"data.text": {"prefix": "x"}})
+        text_only = self.subscribe({"data.text": {"starts_with": "x"}})
         self.assertFalse(
             SubscriptionFilter.objects.filter(
                 subscription_id=text_only, field="data.text"

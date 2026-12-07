@@ -31,7 +31,7 @@ def setup(ctx):
         handler=open_case,
         where={
             "data.channel_id": ctx.config["channel"],
-            "data.text": {"iprefix": "report:"},
+            "data.text": {"starts_with_any_case": "report:"},
             # One condition instead of two: not a bot (so this policy never
             # answers its own output) and not a system event.
             "author": "member",

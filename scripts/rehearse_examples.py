@@ -7,7 +7,7 @@ diagnostic: the traceback through the policy's own lines, and any subscription
 that was one filter condition away from firing.
 
     python scripts/rehearse_examples.py            # the whole ladder
-    python scripts/rehearse_examples.py 07_report_review
+    python scripts/rehearse_examples.py 06_report_review
 """
 import json
 import os

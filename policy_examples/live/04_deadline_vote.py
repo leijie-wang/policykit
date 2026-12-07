@@ -1,4 +1,4 @@
-"""5. Timers and events combined. Proves the principle that the script
+"""4. Timers and events combined. Proves the principle that the script
 chooses its own mechanism: this vote closes on a deadline OR on reaching
 a threshold, whichever happens first.
 

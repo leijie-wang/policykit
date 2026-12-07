@@ -29,7 +29,7 @@ def start(event, ctx):
         title="Adopt the proposal?",
         options=["yes", "no"],
         # Stated rather than defaulted: each voter picks one option. The
-        # other format is ballot_format="score_each" -- see 08_scored_budget.
+        # other format is ballot_format="score_each" -- see 07_scored_budget.
         ballot_format="choose_one",
         eligible_voters=None,  # None means every workspace member may vote
     )

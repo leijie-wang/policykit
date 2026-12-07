@@ -26,7 +26,7 @@ def tally(vote):
     not have to care which format it opened -- but what the numbers MEAN is
     the policy's business, and summing scores is not the only sensible reading
     of them. vote.ballots() returns the raw ballots for a policy that wants to
-    compute its own, which is what 08_scored_budget does.
+    compute its own, which is what 07_scored_budget does.
     """
     totals = {option: 0 for option in vote.options}
     for ballot in vote.ballots.all():

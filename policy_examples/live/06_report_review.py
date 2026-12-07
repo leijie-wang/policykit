@@ -1,4 +1,4 @@
-"""7. Case review with its own channels. Proves: ctx.create_channel, two
+"""6. Case review with its own channels. Proves: ctx.create_channel, two
 votes with different electorates on one run, sequenced stages, and structured
 policy history (ctx.store.append/update) instead of one key per member.
 

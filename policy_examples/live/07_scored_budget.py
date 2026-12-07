@@ -1,4 +1,4 @@
-"""8. A scored ballot. Proves: ballot_format="score_each" -- one value per option per
+"""7. A scored ballot. Proves: ballot_format="score_each" -- one value per option per
 voter, which is the one shape single choice cannot express, and the reason
 the retired engine had a separate SelectVote.
 

@@ -1,4 +1,4 @@
-"""6. A multi-round election inside ONE run. Proves that a run is one
+"""5. A multi-round election inside ONE run. Proves that a run is one
 governance PROCESS, not one vote: a run may own several votes in sequence,
 and the run's state is what carries the election from round to round.
 

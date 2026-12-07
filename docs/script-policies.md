@@ -165,7 +165,7 @@ button can say, and each click merges into the voter's existing ballot. Ranking 
 `score_each` read as a ranking: the engine sums, and Borda, range voting and
 "highest average" are all readings of the same numbers, which is the policy's choice
 to make. `vote.ballots()` returns the raw ballots for a policy that wants to compute
-its own -- `08_scored_budget` funds by highest average, not by the sum.
+its own -- `07_scored_budget` funds by highest average, not by the sum.
 
 The [two-round election example](../policykit/coding_agent/examples/03-election.json)
 contains a complete script and scenarios. Its primary and final polls use the same

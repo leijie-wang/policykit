@@ -168,22 +168,32 @@ threshold, the last voter can see whether their ballot decides the matter.
 This is display only. `vote.results()` always returns the real numbers,
 because the policy has to count in order to decide.
 
-Each voter is told privately what they have on record -- "Recorded: you chose
-*yes*", or "Recorded so far: parks 4. Still to rate: roads" -- through
-Slack's ephemeral message. A vote is a single channel message, so it cannot
-show each person their own selection; without this, pressing a score button
-gave no feedback at all. Policies do not arrange it and cannot turn it off.
+A `choose_one` voter is told privately what they have on record -- "Recorded:
+you chose *yes*" -- through Slack's ephemeral message. A vote is a single
+channel message shown to everyone, so it cannot highlight each person's own
+selection; without the private line, a button press gave no feedback at all.
+Policies do not arrange it and cannot turn it off.
 
 `vote.message_id` is the message the vote lives in, so an outcome can reply
 in its thread (`ctx.post_message(..., thread_id=vote.message_id)`) instead of
 adding another line to the channel.
 
-A `score_each` ballot is built one click at a time, because that is all a Slack
-button can say, and each click merges into the voter's existing ballot. Ranking is
-`score_each` read as a ranking: the engine sums, and Borda, range voting and
-"highest average" are all readings of the same numbers, which is the policy's choice
-to make. `vote.ballots()` returns the raw ballots for a policy that wants to compute
-its own -- `07_scored_budget` funds by highest average, not by the sum.
+A `score_each` vote is one button, *Rate each option*, which opens a **modal**:
+a private form with a row of scores per option, pre-filled with whatever that
+person already submitted. A form is the only Slack surface that can show a voter
+their own current selection, and it is read as a whole: submitting replaces that
+voter's ballot (`record_ballot(..., replace=True)`), so a row left blank is a row
+not rated rather than a row scored zero. The form is its own receipt, so there is
+no ephemeral line for it. The modal needs the `trigger_id` from the button press
+and expires about three seconds later, which is why interactivity forwards it
+(`vendor/metagov/.../slack/handlers.py`) and why the submission comes back as a
+`view_submission`, not a `block_actions`.
+
+Ranking is `score_each` read as a ranking: the engine sums, and Borda, range voting
+and "highest average" are all readings of the same numbers, which is the policy's
+choice to make. `vote.ballots()` returns the raw ballots for a policy that wants to
+compute its own -- `07_scored_budget` funds by highest average, not by the sum, so
+an option two people loved beats one that five people found tolerable.
 
 The [two-round election example](../policykit/coding_agent/examples/03-election.json)
 contains a complete script and scenarios. Its primary and final polls use the same

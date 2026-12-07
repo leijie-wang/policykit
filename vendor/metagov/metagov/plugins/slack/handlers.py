@@ -61,12 +61,28 @@ class SlackRequestHandler(PluginRequestHandler):
         # See: https://api.slack.com/interactivity/handling#payloads
         if request.META["CONTENT_TYPE"] == "application/x-www-form-urlencoded" and request.POST.get("payload"):
             payload = json.loads(request.POST.get("payload"))
-            if payload["type"] != "block_actions":
+            if payload["type"] not in ("block_actions", "view_submission"):
                 return
             team_id = payload["team"]["id"]
+            if payload["type"] == "view_submission":
+                # A modal the driver opened, submitted. Forward the view's own
+                # id, what the driver stored on it, and the values the person
+                # chose -- nothing else on the payload is the driver's.
+                view = payload.get("view", {})
+                data = {"view": {"callback_id": view.get("callback_id"),
+                                 "private_metadata": view.get("private_metadata"),
+                                 "values": view.get("state", {}).get("values", {})},
+                        "event_id": hashlib.sha256(request.body).hexdigest()}
+                for plugin in Slack.objects.filter(community_platform_id=team_id):
+                    plugin.send_event_to_driver(event_type="view_submission", data=data,
+                        initiator={"user_id": payload["user"]["id"], "provider": "slack", "is_metagov_bot": False})
+                return
             # Forward public platform data only. response_url/tokens are credentials.
             data = {"channel_id": payload.get("channel", {}).get("id"),
                     "message_id": payload.get("message", {}).get("ts"),
+                    # Opening a modal needs this, it is single-use, and it
+                    # expires in three seconds. Nothing can be read with it.
+                    "trigger_id": payload.get("trigger_id"),
                     "actions": [{k: action[k] for k in ("action_id", "value", "action_ts", "selected_option", "selected_options") if k in action}
                                 for action in payload.get("actions", [])]}
             data["event_id"] = hashlib.sha256(request.body).hexdigest()

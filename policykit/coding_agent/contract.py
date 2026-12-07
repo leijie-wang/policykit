@@ -38,14 +38,17 @@ run_state_equals: {run:0,key,value}; run_count: {count}; vote_results: {vote:0,c
 channel_created: {name, members?, private?}; channel_count: {name, count};
 message_block: {channel_id?, type:'heading'/'text'/'fields'/'divider'/'note', contains?, count?};
 private_message: {user_id, contains} -- what one person was told and the channel
-was not, which is how a voter learns what their own ballot now says.
+was not; a choose_one vote confirms each press this way, while a score_each vote
+says nothing because reopening its form shows the ballot.
 message_posted also accepts thread_id, to assert a reply under a given message
 (pass vote.message_id to put an outcome in the vote's own thread).
 Run and vote indexes are zero-based creation order. reaction_added/reaction_removed
 update reaction fixtures AND dispatch their corresponding Slack event.
 A vote_cast fixture uses {vote:0,value:'yes'} and actor_id to click the corresponding
-real Slack provider button in the simulation; for a ballot_format="score_each" vote add
-{vote:0,value:'parks',score:4} to press that option's score button. It is a test
+real Slack provider button in the simulation. A ballot_format="score_each" vote
+is cast by submitting its form: {vote:0,scores:{parks:4,roads:2}} submits those
+rows and clears any others, exactly as the modal does. A form replaces that
+voter's ballot, so a second submission is how somebody changes their mind. It is a test
 fixture, not a script event.
 Bot message timestamps are 'bot-1', 'bot-2', etc. Store the return value of
 ctx.post_message in the script; never invent message IDs in policy code.

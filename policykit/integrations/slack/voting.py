@@ -39,7 +39,12 @@ class SlackVotingProvider(VotingProvider):
                 }
             )
         elif vote.ballot_format == Vote.SCORE_EACH:
-            blocks += self._score_blocks(vote)
+            blocks.append(
+                {
+                    "type": "actions",
+                    "elements": [self._button(vote, "open", "Rate each option", "open")],
+                }
+            )
         else:
             # Slack allows 25 elements per action block; the contract permits at most 20.
             blocks.append(
@@ -92,49 +97,88 @@ class SlackVotingProvider(VotingProvider):
         ballot = vote.ballots.filter(voter=voter).first()
         if ballot is None:
             return ""
-        if vote.ballot_format != Vote.SCORE_EACH:
-            return f"Recorded: you chose *{ballot.value}*."
-        scored = ballot.value if isinstance(ballot.value, dict) else {}
-        listed = ", ".join(
-            f"{option} {scored[option]}" for option in vote.options if option in scored
-        )
-        missing = [option for option in vote.options if option not in scored]
-        return (
-            f"Recorded so far: {listed}."
-            + (f" Still to rate: {', '.join(missing)}." if missing else " All rated.")
-        )
+        if vote.ballot_format == Vote.SCORE_EACH:
+            # The form is its own receipt: reopening it shows every score.
+            return ""
+        return f"Recorded: you chose *{ballot.value}*."
 
-    def _score_blocks(self, vote):
-        """One row of 1..scale buttons per option.
 
-        A scored ballot is built one click at a time, because that is all a
-        Slack button can say. The feature merges each click into the voter's
-        existing ballot, so "ana: 4" then "ben: 2" is one ballot, not two.
+    def modal(self, vote, voter):
+        """A private form, one radio row per option, showing what this voter chose.
+
+        Buttons in the channel could not do this. A vote is one message the
+        whole workspace shares, so a pressed button cannot look pressed for
+        one person -- rating five options meant fifteen buttons and no way to
+        see your own answers. A modal is per-person by construction: it opens
+        with the ballot already on record selected, and submitting replaces
+        it. Rows are optional, so a partly filled form is still a ballot.
         """
         scale = vote.scale or 5
+        ballot = vote.ballots.filter(voter=voter).first()
+        scored = (ballot.value if ballot and isinstance(ballot.value, dict) else {}) or {}
         blocks = []
         for index, option in enumerate(vote.options):
+            choices = [
+                {"text": {"type": "plain_text", "text": str(score)}, "value": str(score)}
+                for score in range(1, scale + 1)
+            ]
+            element = {
+                "type": "radio_buttons",
+                "action_id": "score",
+                "options": choices,
+            }
+            if option in scored:
+                current = str(scored[option])
+                initial = next((c for c in choices if c["value"] == current), None)
+                if initial:
+                    element["initial_option"] = initial
             blocks.append(
                 {
-                    "type": "section",
-                    "text": {"type": "plain_text", "text": option},
+                    "type": "input",
+                    "block_id": f"option.{index}",
+                    "label": {"type": "plain_text", "text": option[:150]},
+                    "element": element,
+                    "optional": True,
                 }
             )
-            blocks.append(
-                {
-                    "type": "actions",
-                    "elements": [
-                        self._button(
-                            vote,
-                            f"{index}.{score}",
-                            str(score),
-                            f"{index}:{score}",
-                        )
-                        for score in range(1, scale + 1)
-                    ],
-                }
+        return {
+            "type": "modal",
+            "callback_id": f"{PREFIX}{vote.pk}",
+            # Which vote this form belongs to, carried by Slack and read back
+            # on submission; it is the voter's own id that authorises them.
+            "private_metadata": str(vote.pk),
+            # Slack allows 24 characters here, so the real title goes in the
+            # channel message and this says what the form is.
+            "title": {"type": "plain_text", "text": "Rate each option"},
+            "submit": {"type": "plain_text", "text": "Save ballot"},
+            "close": {"type": "plain_text", "text": "Cancel"},
+            "blocks": blocks,
+        }
+
+    def open_modal(self, vote, voter, trigger_id):
+        """Slack gives three seconds to use a trigger, so this does nothing else."""
+        return self.slack._make_generic_api_call(
+            "views.open",
+            {"trigger_id": trigger_id, "view": json.dumps(self.modal(vote, voter))},
+        )
+
+    def scores_from(self, vote, values):
+        """Read a submitted modal into the ballot the feature stores.
+
+        A skipped row submits nothing for that option, which is how a partly
+        filled form stays a real ballot rather than a rejected one.
+        """
+        scores = {}
+        for index, option in enumerate(vote.options):
+            chosen = (values.get(f"option.{index}", {}).get("score") or {}).get(
+                "selected_option"
             )
-        return blocks
+            if not chosen:
+                continue
+            value = str(chosen.get("value", ""))
+            if value.isdigit():
+                scores[option] = int(value)
+        return scores
 
     def _button(self, vote, suffix, label, value):
         return {
@@ -190,6 +234,47 @@ def ballot_value(vote, raw):
     return {vote.options[position]: int(score)}
 
 
+def handle_submission(slack, data, actor_id):
+    """A submitted ballot form. One write, one event, one message refresh.
+
+    Slack closes the modal when this returns 200, so it has to be the whole
+    answer: the ballot replaces whatever that voter had, which is what a form
+    means, as against the merge-per-click a single button had to do.
+    """
+    view = data.get("view") or {}
+    callback = str(view.get("callback_id") or "")
+    if not callback.startswith(PREFIX):
+        return
+    try:
+        vote_id = uuid.UUID(str(view.get("private_metadata")))
+    except (ValueError, TypeError):
+        return
+    vote = Vote.objects.filter(
+        pk=vote_id, platform=slack, provider=SlackVotingProvider.name
+    ).first()
+    if vote is None:
+        return
+    provider = SlackVotingProvider(slack)
+    scores = provider.scores_from(vote, view.get("values") or {})
+    if not scores:
+        return
+    source_id = f"vote:{vote.pk}:{actor_id}:{data.get('event_id')}"
+    with transaction.atomic():
+        Policy.objects.select_for_update().get(pk=vote.policy_id)
+        if PolicyEvent.objects.filter(
+            community=slack.community, source_id=source_id
+        ).exists():
+            return
+        if not record_ballot(vote, actor_id, scores, replace=True):
+            return
+        emit_vote_event(vote, "vote.changed", actor_id=actor_id, source_id=source_id)
+        vote.refresh_from_db()
+        try:
+            provider.update(vote)
+        except Exception:
+            logger.warning("Could not refresh Slack vote %s", vote.pk, exc_info=True)
+
+
 def handle_interaction(slack, data, actor_id):
     """Validate owner, workspace, channel and message before interpreting a button."""
     for action in data.get("actions", []):
@@ -208,6 +293,16 @@ def handle_interaction(slack, data, actor_id):
             "message_id": data.get("message_id"),
         }:
             continue
+        if action_id.endswith(".open"):
+            # Opening the form is not a ballot: no event, no lock, and it must
+            # happen inside Slack's three-second trigger window.
+            try:
+                SlackVotingProvider(slack).open_modal(
+                    vote, actor_id, data.get("trigger_id")
+                )
+            except Exception:
+                logger.warning("Could not open the ballot form", exc_info=True)
+            continue
         occurrence = action.get("action_ts") or data.get("event_id")
         source_id = f"vote:{vote.pk}:{actor_id}:{occurrence}" if occurrence else ""
         with transaction.atomic():
@@ -222,7 +317,8 @@ def handle_interaction(slack, data, actor_id):
                 provider = SlackVotingProvider(slack)
                 # Tell the voter what they now have on record, before any
                 # handler runs: feedback for the press is not the policy's job
-                # and must not depend on the policy succeeding.
+                # and must not depend on the policy succeeding. A scored vote
+                # needs no such message -- its form reopens showing the ballot.
                 try:
                     provider.confirm(vote, actor_id)
                 except Exception:

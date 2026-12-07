@@ -49,6 +49,14 @@ def slack_event_receiver(sender, instance, event_type, data, initiator, **kwargs
         from integrations.slack.voting import handle_interaction
 
         handle_interaction(slack, data, actor)
+    if event_type == "view_submission":
+        # A modal this integration opened. Private to the owning policy, like
+        # every other feature interaction: it emits vote events, not a public
+        # slack.* event other policies could listen to.
+        from integrations.slack.voting import handle_submission
+
+        handle_submission(slack, data, actor)
+        return
     source = (
         data.get("event_id")
         or hashlib.sha256(

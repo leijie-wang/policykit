@@ -338,6 +338,7 @@ def simulate(script, scenarios, configuration=None):
                         if event["type"] == "vote_cast":
                             from integrations.slack.voting import (
                                 handle_interaction,
+                                handle_submission,
                                 PREFIX,
                             )
 
@@ -346,29 +347,50 @@ def simulate(script, scenarios, configuration=None):
                                     "created_at"
                                 )
                             )[data.get("vote", 0)]
-                            # A scored ballot presses one (option, score)
-                            # button, so the fixture names both and the
-                            # provider packs them exactly as Slack would.
-                            if "score" in data:
-                                position = vote.options.index(data["value"])
-                                suffix = f"{position}.{data['score']}"
-                                pressed = f"{position}:{data['score']}"
-                            else:
-                                suffix, pressed = "0", data["value"]
-                            payload = {
-                                **vote.binding,
-                                "event_id": f"fixture-{index}",
-                                "actions": [
-                                    {
-                                        "action_id": f"{PREFIX}{vote.pk}.{suffix}",
-                                        "value": pressed,
-                                        "action_ts": str(index),
+                            if "scores" in data or "score" in data:
+                                # A scored vote is cast by submitting the
+                                # ballot form, which is what the Rate button
+                                # opens -- so the fixture submits one too,
+                                # through the same code Slack reaches.
+                                scores = data.get("scores") or {
+                                    data["value"]: data["score"]
+                                }
+                                values = {
+                                    f"option.{vote.options.index(option)}": {
+                                        "score": {
+                                            "selected_option": {"value": str(score)}
+                                        }
                                     }
-                                ],
-                            }
-                            handle_interaction(
-                                slack, payload, event.get("actor_id", "")
-                            )
+                                    for option, score in scores.items()
+                                }
+                                handle_submission(
+                                    slack,
+                                    {
+                                        "event_id": f"fixture-{index}",
+                                        "view": {
+                                            "callback_id": f"{PREFIX}{vote.pk}",
+                                            "private_metadata": str(vote.pk),
+                                            "values": values,
+                                        },
+                                    },
+                                    event.get("actor_id", ""),
+                                )
+                            else:
+                                handle_interaction(
+                                    slack,
+                                    {
+                                        **vote.binding,
+                                        "event_id": f"fixture-{index}",
+                                        "actions": [
+                                            {
+                                                "action_id": f"{PREFIX}{vote.pk}.0",
+                                                "value": data["value"],
+                                                "action_ts": str(index),
+                                            }
+                                        ],
+                                    },
+                                    event.get("actor_id", ""),
+                                )
                         else:
                             from integrations.slack.handlers import normalize_event
 

@@ -73,7 +73,7 @@ class BallotVisibilityTests(TestCase):
         self.assertEqual(vote.reveal, "live")
         self.assertEqual(SlackVotingProvider(self.slack).standing(vote), "yes: 0 · no: 0")
 
-    def test_a_voter_is_told_their_own_choice_and_what_is_left_to_rate(self):
+    def test_a_voter_is_told_the_choice_they_just_made(self):
         from integrations.slack.voting import SlackVotingProvider
         from policyengine.features.voting import record_ballot
         from policyengine.features.models import Vote
@@ -85,21 +85,15 @@ class BallotVisibilityTests(TestCase):
         # Nothing is said to somebody who has not voted.
         self.assertEqual(provider.confirmation(picked, "U9"), "")
 
+        # A scored vote says nothing afterwards: its form IS the receipt, and
+        # reopening it shows every score already selected.
         scored = Vote.objects.get(
             pk=self.open_vote(
                 ballot_format="score_each", scale=5, options=["parks", "roads"]
             ).id
         )
         record_ballot(scored, "U1", {"parks": 4})
-        self.assertEqual(
-            provider.confirmation(scored, "U1"),
-            "Recorded so far: parks 4. Still to rate: roads.",
-        )
-        record_ballot(scored, "U1", {"roads": 2})
-        self.assertEqual(
-            provider.confirmation(scored, "U1"),
-            "Recorded so far: parks 4, roads 2. All rated.",
-        )
+        self.assertEqual(provider.confirmation(scored, "U1"), "")
 
     def test_the_confirmation_goes_to_one_member_not_the_channel(self):
         from integrations.slack.voting import SlackVotingProvider
@@ -161,20 +155,31 @@ class VotingFeatureTests(TestCase):
         }
         handle_interaction(self.slack, data, actor)
 
-    def score(self, vote, actor, option, value):
-        """Press one score button, the way a real voter does -- one at a time."""
-        index = vote.options.index(option)
-        self.cast(
-            vote,
+    def score(self, vote, actor, scores):
+        """Submit the ballot form, the way a real voter does -- one whole ballot.
+
+        A form replaces that voter's ballot, so this is also how a voter
+        changes their mind about an option they had scored before.
+        """
+        from integrations.slack.voting import handle_submission
+
+        values = {}
+        for option, value in scores.items():
+            index = vote.options.index(option)
+            values[f"option.{index}"] = {
+                "score": {"selected_option": {"value": str(value)}}
+            }
+        handle_submission(
+            self.slack,
+            {
+                "event_id": f"submit-{time.time_ns()}",
+                "view": {
+                    "callback_id": f"{PREFIX}{vote.pk}",
+                    "private_metadata": str(vote.pk),
+                    "values": values,
+                },
+            },
             actor,
-            f"{index}:{value}",
-            actions=[
-                {
-                    "action_id": f"{PREFIX}{vote.pk}.{index}.{value}",
-                    "value": f"{index}:{value}",
-                    "action_ts": str(time.time_ns()),
-                }
-            ],
         )
 
     def test_a_scored_ballot_is_one_value_per_option_built_up_click_by_click(self):
@@ -196,13 +201,10 @@ class VotingFeatureTests(TestCase):
         self.assertEqual(vote.ballot_format, "score_each")
         self.assertEqual(vote.scale, 5)
 
-        self.score(vote, "U1", "parks", 5)
-        self.score(vote, "U1", "roads", 1)
-        self.score(vote, "U2", "parks", 3)
-        self.score(vote, "U2", "library", 4)
+        self.score(vote, "U1", {"parks": 5, "roads": 1})
+        self.score(vote, "U2", {"parks": 3, "library": 4})
 
-        # One ballot per voter, holding a value per option: the later clicks
-        # added to the ballot instead of replacing it.
+        # One ballot per voter, holding a value per option.
         self.assertEqual(vote.ballots.count(), 2)
         self.assertEqual(
             Ballot.objects.get(vote=vote, voter="U1").value,
@@ -225,19 +227,44 @@ class VotingFeatureTests(TestCase):
         self.assertTrue(record_ballot(vote, "U1", {"a": 3}))
         self.assertEqual(vote.ballots.count(), 1)
 
-    def test_a_scored_vote_renders_a_button_row_for_every_option(self):
+    def test_a_scored_vote_offers_one_form_button_not_a_grid(self):
         run = self.ctx.start_run("Budget")
         run.open_vote(
             target="C1", title="Rate", options=["a", "b"], ballot_format="score_each", scale=4
         )
-        blocks = self.last_blocks()
-        rows = [b for b in blocks if b["type"] == "actions"]
-        self.assertEqual(len(rows), 2)                       # one row per option
-        self.assertEqual([len(r["elements"]) for r in rows], [4, 4])
-        self.assertEqual(
-            [e["value"] for e in rows[0]["elements"]],
-            ["0:1", "0:2", "0:3", "0:4"],
+        rows = [b for b in self.last_blocks() if b["type"] == "actions"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual([e["value"] for e in rows[0]["elements"]], ["open"])
+
+    def test_the_form_opens_with_this_voter_own_ballot_selected(self):
+        """What a shared channel message cannot do: show one person their answers."""
+        from integrations.slack.voting import SlackVotingProvider
+
+        run = self.ctx.start_run("Budget")
+        handle = run.open_vote(
+            target="C1", title="Rate", options=["a", "b"], ballot_format="score_each", scale=4
         )
+        vote = Vote.objects.get(pk=handle.id)
+        self.score(vote, "U1", {"a": 3})
+        provider = SlackVotingProvider(self.slack)
+
+        mine = provider.modal(vote, "U1")["blocks"]
+        self.assertEqual(mine[0]["element"]["initial_option"]["value"], "3")
+        self.assertNotIn("initial_option", mine[1]["element"])
+        # Somebody else opening the same vote sees an empty form.
+        theirs = provider.modal(vote, "U2")["blocks"]
+        self.assertNotIn("initial_option", theirs[0]["element"])
+
+    def test_a_resubmitted_form_replaces_the_ballot_it_does_not_merge(self):
+        """A score the voter cleared has to be clearable, so a form replaces."""
+        run = self.ctx.start_run("Budget")
+        handle = run.open_vote(
+            target="C1", title="Rate", options=["a", "b"], ballot_format="score_each", scale=4
+        )
+        vote = Vote.objects.get(pk=handle.id)
+        self.score(vote, "U1", {"a": 3, "b": 4})
+        self.score(vote, "U1", {"b": 1})
+        self.assertEqual(Ballot.objects.get(vote=vote, voter="U1").value, {"b": 1})
 
     def test_a_single_choice_vote_is_unchanged(self):
         run = self.ctx.start_run("Adopt")

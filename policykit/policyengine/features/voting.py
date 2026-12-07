@@ -199,7 +199,7 @@ def emit_vote_event(vote, event_type, *, actor_id="", source_id="", adapter=None
 
 
 @transaction.atomic
-def record_ballot(vote, voter, value):
+def record_ballot(vote, voter, value, replace=False):
     """Called by trusted integration providers after verifying the platform binding.
 
     Returns True only when this call changed something, so a provider can tell
@@ -220,7 +220,7 @@ def record_ballot(vote, voter, value):
     if vote.eligible_voters is not None and voter not in vote.eligible_voters:
         return False
     if vote.ballot_format == Vote.SCORE_EACH:
-        return _record_scores(vote, voter, value)
+        return _record_scores(vote, voter, value, replace=replace)
     if value not in vote.options:
         return False
     row, created = Ballot.objects.get_or_create(
@@ -234,13 +234,14 @@ def record_ballot(vote, voter, value):
     return True
 
 
-def _record_scores(vote, voter, value):
-    """Merge scores into this voter's ballot, rather than replacing it.
+def _record_scores(vote, voter, value, replace=False):
+    """Record scores, merging into this voter's ballot unless told to replace it.
 
-    A scored ballot arrives one option at a time -- a person clicks "ana: 4",
-    then "ben: 2" -- so each click has to add to what they already said. A
-    platform that could submit a whole ballot at once sends the whole dict and
-    this still does the right thing.
+    Two shapes of input, and the caller knows which it has. A button press
+    carries one option, so it must add to what the voter already said. A
+    submitted form carries the whole ballot, including the rows they cleared,
+    so merging would make a cleared score impossible to clear: replace=True
+    is what a form means.
     """
     if not isinstance(value, dict) or not value:
         return False
@@ -254,7 +255,7 @@ def _record_scores(vote, voter, value):
     )
     if created:
         return True
-    merged = dict(row.value if isinstance(row.value, dict) else {})
+    merged = {} if replace else dict(row.value if isinstance(row.value, dict) else {})
     merged.update(value)
     if merged == row.value:
         return False

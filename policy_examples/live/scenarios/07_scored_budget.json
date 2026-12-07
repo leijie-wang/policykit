@@ -5,12 +5,8 @@
     "configuration": {"items": ["parks", "roads", "library"], "scale": 5, "deadline_seconds": 30, "minimum_average": 3.0},
     "events": [
       {"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk budget", "timestamp": "1"}},
-      {"type": "vote_cast", "actor_id": "U1", "at": 1, "data": {"vote": 0, "value": "parks", "score": 5}},
-      {"type": "vote_cast", "actor_id": "U1", "at": 2, "data": {"vote": 0, "value": "roads", "score": 1}},
-      {"type": "vote_cast", "actor_id": "U1", "at": 3, "data": {"vote": 0, "value": "library", "score": 4}},
-      {"type": "vote_cast", "actor_id": "U2", "at": 4, "data": {"vote": 0, "value": "parks", "score": 3}},
-      {"type": "vote_cast", "actor_id": "U2", "at": 5, "data": {"vote": 0, "value": "roads", "score": 2}},
-      {"type": "vote_cast", "actor_id": "U2", "at": 6, "data": {"vote": 0, "value": "library", "score": 2}}
+      {"type": "vote_cast", "actor_id": "U1", "at": 1, "data": {"vote": 0, "scores": {"parks": 5, "roads": 1, "library": 4}}},
+      {"type": "vote_cast", "actor_id": "U2", "at": 2, "data": {"vote": 0, "scores": {"parks": 3, "roads": 2, "library": 2}}}
     ],
     "time_limit": 40,
     "assertions": [
@@ -20,21 +16,17 @@
       {"type": "run_state_equals", "expected": {"run": 0, "key": "raters", "value": {"parks": 2, "roads": 2, "library": 2}}},
       {"type": "run_state_equals", "expected": {"run": 0, "key": "funded", "value": ["parks", "library"]}},
       {"type": "message_posted", "expected": {"channel_id": "C1", "contains": "Funded (average at least 3.0): parks, library."}},
-      {"type": "store_equals", "expected": {"key": "budgets_decided", "value": 1}},
-      {"type": "private_message", "expected": {"user_id": "U1", "contains": "Recorded so far: parks 5"}},
-      {"type": "private_message", "expected": {"user_id": "U1", "contains": "Still to rate: roads, library"}},
-      {"type": "private_message", "expected": {"user_id": "U2", "contains": "All rated."}}
+      {"type": "store_equals", "expected": {"key": "budgets_decided", "value": 1}}
     ]
   },
   {
-    "name": "a half-finished ballot still counts, and is averaged over its own raters",
+    "name": "a form with rows left blank still counts, and is averaged over its own raters",
     "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}, {"id": "U2", "name": "ben", "roles": ["Community member"]}]},
     "configuration": {"items": ["parks", "roads"], "scale": 5, "deadline_seconds": 30, "minimum_average": 3.0},
     "events": [
       {"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk budget", "timestamp": "1"}},
-      {"type": "vote_cast", "actor_id": "U1", "at": 1, "data": {"vote": 0, "value": "parks", "score": 4}},
-      {"type": "vote_cast", "actor_id": "U2", "at": 2, "data": {"vote": 0, "value": "parks", "score": 2}},
-      {"type": "vote_cast", "actor_id": "U2", "at": 3, "data": {"vote": 0, "value": "roads", "score": 5}}
+      {"type": "vote_cast", "actor_id": "U1", "at": 1, "data": {"vote": 0, "scores": {"parks": 4}}},
+      {"type": "vote_cast", "actor_id": "U2", "at": 2, "data": {"vote": 0, "scores": {"parks": 2, "roads": 5}}}
     ],
     "time_limit": 40,
     "assertions": [

@@ -141,7 +141,7 @@ class SlackPlatformAdapter(PlatformAdapter):
         """Neutral blocks to Block Kit. The only place Slack's format appears."""
         return [cls.BLOCK_RENDERERS[block["type"]](block) for block in blocks]
 
-    def post_message(self, target_id, text, blocks=None):
+    def post_message(self, target_id, text, blocks=None, thread_id=None):
         # Slack accepts a channel ID or a user ID here, so this operation
         # supports both channel messages and direct messages.
         #
@@ -152,6 +152,8 @@ class SlackPlatformAdapter(PlatformAdapter):
         # Omitting that check is an infinite loop. (The retired staged engine
         # guessed at this by matching LogAPICall text within 2 seconds.)
         payload = {"channel": target_id, "text": text}
+        if thread_id:
+            payload["thread_ts"] = str(thread_id)
         if blocks:
             # Metagov form-encodes the call, so this must already be JSON text
             # -- a bare list reaches Slack as a Python repr. Same trap the vote

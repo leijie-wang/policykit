@@ -33,7 +33,7 @@
     },
     {
       "name": "run.open_vote",
-      "signature": "run.open_vote(target, title, options=None, ballot_format='choose_one', scale=5, eligible_voters=None)",
+      "signature": "run.open_vote(target, title, options=None, ballot_format='choose_one', scale=5, reveal='live', eligible_voters=None)",
       "description": "Open a vote belonging to this run. Same arguments as ctx.open_vote."
     },
     {
@@ -169,13 +169,13 @@
     },
     {
       "name": "ctx.open_vote",
-      "signature": "ctx.open_vote(target, title, options=None, ballot_format='choose_one', scale=5, eligible_voters=None)",
+      "signature": "ctx.open_vote(target, title, options=None, ballot_format='choose_one', scale=5, reveal='live', eligible_voters=None)",
       "description": "Open a vote. \"choose_one\" asks each voter to pick one option; \"score_each\" asks them for a number from 1 to `scale` for every option."
     },
     {
       "name": "ctx.post_message",
-      "signature": "ctx.post_message(target_id, text, blocks=None)",
-      "description": "Post to a channel or a person. `text` is required; `blocks` are optional."
+      "signature": "ctx.post_message(target_id, text, blocks=None, thread_id=None)",
+      "description": "Post to a channel or a person. `text` is required; the rest is optional."
     },
     {
       "name": "ctx.reject",

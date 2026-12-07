@@ -1,14 +1,7 @@
 [
   {
     "name": "each voter rates every item and funding follows the averages",
-    "community_setup": {
-      "channels": [{"id": "C1", "name": "hello"}],
-      "users": [
-        {"id": "U1", "name": "ana", "roles": ["Community member"]},
-        {"id": "U2", "name": "ben", "roles": ["Community member"]},
-        {"id": "U3", "name": "cleo", "roles": ["Community member"]}
-      ]
-    },
+    "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}, {"id": "U2", "name": "ben", "roles": ["Community member"]}, {"id": "U3", "name": "cleo", "roles": ["Community member"]}]},
     "configuration": {"items": ["parks", "roads", "library"], "scale": 5, "deadline_seconds": 30, "minimum_average": 3.0},
     "events": [
       {"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk budget", "timestamp": "1"}},
@@ -27,18 +20,15 @@
       {"type": "run_state_equals", "expected": {"run": 0, "key": "raters", "value": {"parks": 2, "roads": 2, "library": 2}}},
       {"type": "run_state_equals", "expected": {"run": 0, "key": "funded", "value": ["parks", "library"]}},
       {"type": "message_posted", "expected": {"channel_id": "C1", "contains": "Funded (average at least 3.0): parks, library."}},
-      {"type": "store_equals", "expected": {"key": "budgets_decided", "value": 1}}
+      {"type": "store_equals", "expected": {"key": "budgets_decided", "value": 1}},
+      {"type": "private_message", "expected": {"user_id": "U1", "contains": "Recorded so far: parks 5"}},
+      {"type": "private_message", "expected": {"user_id": "U1", "contains": "Still to rate: roads, library"}},
+      {"type": "private_message", "expected": {"user_id": "U2", "contains": "All rated."}}
     ]
   },
   {
     "name": "a half-finished ballot still counts, and is averaged over its own raters",
-    "community_setup": {
-      "channels": [{"id": "C1", "name": "hello"}],
-      "users": [
-        {"id": "U1", "name": "ana", "roles": ["Community member"]},
-        {"id": "U2", "name": "ben", "roles": ["Community member"]}
-      ]
-    },
+    "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}, {"id": "U2", "name": "ben", "roles": ["Community member"]}]},
     "configuration": {"items": ["parks", "roads"], "scale": 5, "deadline_seconds": 30, "minimum_average": 3.0},
     "events": [
       {"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk budget", "timestamp": "1"}},
@@ -57,7 +47,9 @@
     "name": "nobody rates anything, so the deadline closes it empty",
     "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}]},
     "configuration": {"items": ["parks", "roads"], "scale": 5, "deadline_seconds": 30, "minimum_average": 3.0},
-    "events": [{"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk budget", "timestamp": "1"}}],
+    "events": [
+      {"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk budget", "timestamp": "1"}}
+    ],
     "time_limit": 40,
     "assertions": [
       {"type": "run_state_equals", "expected": {"run": 0, "key": "outcome", "value": "no_quorum"}},

@@ -20,6 +20,7 @@ ASSERTIONS = {
     "channel_created",
     "channel_count",
     "message_block",
+    "private_message",
 }
 SCENARIO_GUIDE = """
 Return scenarios as a nonempty JSON list. Each scenario has:
@@ -35,7 +36,11 @@ action_count: {action_type, count};
 run_status: {run:0,status:'active'/'paused'/'completed'/'cancelled'/'error'};
 run_state_equals: {run:0,key,value}; run_count: {count}; vote_results: {vote:0,counts:{yes:2,no:1}};
 channel_created: {name, members?, private?}; channel_count: {name, count};
-message_block: {channel_id?, type:'heading'/'text'/'fields'/'divider'/'note', contains?, count?}.
+message_block: {channel_id?, type:'heading'/'text'/'fields'/'divider'/'note', contains?, count?};
+private_message: {user_id, contains} -- what one person was told and the channel
+was not, which is how a voter learns what their own ballot now says.
+message_posted also accepts thread_id, to assert a reply under a given message
+(pass vote.message_id to put an outcome in the vote's own thread).
 Run and vote indexes are zero-based creation order. reaction_added/reaction_removed
 update reaction fixtures AND dispatch their corresponding Slack event.
 A vote_cast fixture uses {vote:0,value:'yes'} and actor_id to click the corresponding

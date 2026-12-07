@@ -65,6 +65,7 @@ def simulate(script, scenarios, configuration=None):
     for scenario in scenarios:
         with transaction.atomic():
             messages, actions, proposals, errors = [], [], {}, []
+            private = []
             channels = []
             setup = scenario.get("community_setup", {})
             clock = [datetime(2026, 1, 1, tzinfo=dt_timezone.utc)]
@@ -126,6 +127,18 @@ def simulate(script, scenarios, configuration=None):
                         }
                     if method == "chat.update":
                         return {"ts": values["ts"], "channel": values["channel"]}
+                    if method == "chat.postEphemeral":
+                        # Seen by one member only. Kept apart from messages so
+                        # a scenario cannot accidentally assert that the
+                        # channel saw somebody's ballot.
+                        private.append(
+                            {
+                                "channel_id": values["channel"],
+                                "user_id": values["user"],
+                                "text": values["text"],
+                            }
+                        )
+                        return {"message_ts": f"private-{len(private)}"}
                     raise ValueError("Unexpected platform method in voting simulation")
 
                 @classmethod
@@ -157,7 +170,7 @@ def simulate(script, scenarios, configuration=None):
                 def get_message_reactions(self, channel_id, timestamp):
                     return self.reactions.get((channel_id, str(timestamp)), [])
 
-                def post_message(self, target_id, text, blocks=None):
+                def post_message(self, target_id, text, blocks=None, thread_id=None):
                     timestamp = f"bot-{len(messages)+1}"
                     rendered = None
                     if blocks:
@@ -179,6 +192,7 @@ def simulate(script, scenarios, configuration=None):
                             "channel_id": target_id,
                             "text": text,
                             "timestamp": timestamp,
+                            "thread_id": thread_id,
                             "blocks": blocks or [],
                             "rendered": rendered or [],
                         }
@@ -470,6 +484,16 @@ def simulate(script, scenarios, configuration=None):
                         if kind == "channel_count"
                         else bool(made)
                     )
+                elif kind == "private_message":
+                    # What ONE voter was told, which the channel never saw.
+                    # The only way to test per-person feedback, and the only
+                    # place a vote can show somebody their own ballot.
+                    actual = [
+                        m["text"]
+                        for m in private
+                        if m["user_id"] == expected.get("user_id")
+                    ]
+                    passed = any(expected.get("contains", "") in t for t in actual)
                 elif kind in ("message_posted", "message_count"):
                     actual = len(
                         [
@@ -480,6 +504,10 @@ def simulate(script, scenarios, configuration=None):
                                 or m["channel_id"] == expected["channel_id"]
                             )
                             and expected.get("contains", "") in m["text"]
+                            and (
+                                "thread_id" not in expected
+                                or m.get("thread_id") == expected["thread_id"]
+                            )
                         ]
                     )
                     passed = (
@@ -549,6 +577,7 @@ def simulate(script, scenarios, configuration=None):
                     # usually the line that says why.
                     "near_misses": near_misses,
                     "messages": messages,
+                    "private_messages": private,
                     "actions": actions,
                     "channels": channels,
                     "store": store,

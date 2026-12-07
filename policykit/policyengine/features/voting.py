@@ -68,6 +68,16 @@ class VoteHandle:
         self._vote.refresh_from_db(fields=["status"])
         return self._vote.status
 
+    @property
+    def message_id(self):
+        """The platform message this vote lives in, so a policy can reply to it.
+
+        Posting the outcome into the vote's own thread keeps a decision next to
+        the ballot it came from, instead of adding another line to a channel
+        that already scrolls.
+        """
+        return (self._vote.binding or {}).get("message_id")
+
     def on(self, event_type, handler):
         """Listen to this vote. Same argument order as ctx.on and run.on."""
         if event_type not in ("vote.changed", "vote.closed"):
@@ -91,6 +101,7 @@ class Voting:
         options=None,
         ballot_format=Vote.CHOOSE_ONE,
         scale=5,
+        reveal=Vote.LIVE,
         eligible_voters=None,
     ):
         """Open one vote. eligible_voters=None means every workspace member may vote.
@@ -112,6 +123,11 @@ class Voting:
             type(scale) is not int or not 2 <= scale <= 10
         ):
             raise ValueError("score_each needs a scale of 2-10")
+        if reveal not in (Vote.LIVE, Vote.AT_CLOSE):
+            raise ValueError(
+                'reveal is "live" (the channel sees the tally as it changes) '
+                'or "at_close" (only a count of voters until it closes)'
+            )
         if (
             not isinstance(options, list)
             or not 2 <= len(options) <= 20
@@ -139,6 +155,7 @@ class Voting:
             options=options,
             ballot_format=ballot_format,
             scale=scale if ballot_format == Vote.SCORE_EACH else None,
+            reveal=reveal,
             eligible_voters=eligible_voters,
             platform=getattr(self._ctx._platform, "community_platform", None),
         )

@@ -70,10 +70,14 @@ def open_round(ctx, run, number, options):
         title=f"Round {number}: {', '.join(options)}",
         options=options,
         ballot_format="choose_one",
+        # A secret ballot, because a visible count in round 1 is an invitation
+        # to vote for whoever is already ahead.
+        reveal="at_close",
         eligible_voters=None,
     )
     run.state.set(key="round", value=number)
     run.state.set(key="vote_id", value=vote.id)
+    run.state.set(key="vote_message", value=vote.message_id)
     vote.on(event_type="vote.changed", handler=ballot_cast)
     run.schedule(delay_seconds=round_seconds(ctx), handler=round_deadline)
     return vote
@@ -125,6 +129,7 @@ def round_deadline(event, ctx):
         ctx.post_message(
             target_id=ctx.run.state.get(key="channel"),
             text="Election closed: nobody voted.",
+            thread_id=ctx.run.state.get(key="vote_message"),
         )
         ctx.run.state.set(key="outcome", value="no_quorum")
         ctx.run.complete()
@@ -146,6 +151,7 @@ def round_deadline(event, ctx):
     ctx.post_message(
         target_id=ctx.run.state.get(key="channel"),
         text=f"No majority ({counts}). Runoff between {finalists[0]} and {finalists[1]}.",
+        thread_id=ctx.run.state.get(key="vote_message"),
     )
     ctx.run.state.set(key="round_1_counts", value=counts)
     open_round(ctx=ctx, run=ctx.run, number=2, options=finalists)
@@ -157,6 +163,7 @@ def declare(ctx, winner, reason):
     ctx.post_message(
         target_id=ctx.run.state.get(key="channel"),
         text=f"Elected: {winner} ({reason}).",
+        thread_id=ctx.run.state.get(key="vote_message"),
     )
     ctx.store.increment(key="elections_decided")
     ctx.run.complete()

@@ -16,6 +16,7 @@ PREFIX = "policykit.vote."
 logger = logging.getLogger(__name__)
 
 
+
 class SlackVotingProvider(VotingProvider):
     name = "slack.buttons"
 
@@ -23,19 +24,11 @@ class SlackVotingProvider(VotingProvider):
         self.slack = slack
 
     def blocks(self, vote):
-        totals = tally(vote)
         blocks = [
             {"type": "section", "text": {"type": "plain_text", "text": vote.title}},
             {
                 "type": "context",
-                "elements": [
-                    {
-                        "type": "plain_text",
-                        "text": " · ".join(
-                            f"{option}: {totals[option]}" for option in vote.options
-                        ),
-                    }
-                ],
+                "elements": [{"type": "plain_text", "text": self.standing(vote)}],
             },
         ]
         if vote.status != "open":
@@ -59,6 +52,57 @@ class SlackVotingProvider(VotingProvider):
                 }
             )
         return blocks
+
+    def standing(self, vote):
+        """What the CHANNEL is allowed to see right now.
+
+        With reveal="at_close" an open vote shows turnout and nothing else, so
+        nobody votes with the count in front of them; the breakdown appears
+        when the vote closes, in the same message.
+        """
+        totals = tally(vote)
+        if vote.reveal == Vote.AT_CLOSE and vote.status == "open":
+            voters = vote.ballots.count()
+            return f"{voters} ballot(s) cast · results when voting closes"
+        return " · ".join(f"{option}: {totals[option]}" for option in vote.options)
+
+    def confirm(self, vote, voter):
+        """Tell one voter what they now have on record, and nobody else.
+
+        chat.postEphemeral is visible to one member, in the channel where they
+        clicked, and is not stored. A vote is a single channel message, so it
+        cannot show each person their own selection -- without this, pressing
+        a score button gives no feedback at all.
+        """
+        text = self.confirmation(vote, voter)
+        if not text:
+            return None
+        return self.slack._make_generic_api_call(
+            "chat.postEphemeral",
+            {"channel": vote.binding["channel_id"], "user": voter, "text": text},
+        )
+
+    def confirmation(self, vote, voter):
+        """What ONE voter is told they have on record, after pressing a button.
+
+        A Slack vote is a single channel message, so it cannot show each person
+        their own selection -- which is why pressing a score button used to
+        give no feedback at all. This text goes back to that voter only.
+        """
+        ballot = vote.ballots.filter(voter=voter).first()
+        if ballot is None:
+            return ""
+        if vote.ballot_format != Vote.SCORE_EACH:
+            return f"Recorded: you chose *{ballot.value}*."
+        scored = ballot.value if isinstance(ballot.value, dict) else {}
+        listed = ", ".join(
+            f"{option} {scored[option]}" for option in vote.options if option in scored
+        )
+        missing = [option for option in vote.options if option not in scored]
+        return (
+            f"Recorded so far: {listed}."
+            + (f" Still to rate: {', '.join(missing)}." if missing else " All rated.")
+        )
 
     def _score_blocks(self, vote):
         """One row of 1..scale buttons per option.
@@ -175,6 +219,16 @@ def handle_interaction(slack, data, actor_id):
             ).exists():
                 continue
             if record_ballot(vote, actor_id, ballot_value(vote, action.get("value"))):
+                provider = SlackVotingProvider(slack)
+                # Tell the voter what they now have on record, before any
+                # handler runs: feedback for the press is not the policy's job
+                # and must not depend on the policy succeeding.
+                try:
+                    provider.confirm(vote, actor_id)
+                except Exception:
+                    logger.warning(
+                        "Could not confirm the ballot to %s", actor_id, exc_info=True
+                    )
                 emit_vote_event(
                     vote, "vote.changed", actor_id=actor_id, source_id=source_id,
                 )
@@ -182,6 +236,6 @@ def handle_interaction(slack, data, actor_id):
                 # never let a display failure discard an accepted ballot/event.
                 vote.refresh_from_db()
                 try:
-                    SlackVotingProvider(slack).update(vote)
+                    provider.update(vote)
                 except Exception:
                     logger.warning("Could not refresh Slack vote %s", vote.pk, exc_info=True)

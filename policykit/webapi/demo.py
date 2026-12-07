@@ -80,7 +80,7 @@ class LocalDemoAdapter(script_runtime.PlatformAdapter):
     def get_message_reactions(self, channel_id, timestamp):
         return []
 
-    def post_message(self, target_id, text, blocks=None):
+    def post_message(self, target_id, text, blocks=None, thread_id=None):
         timestamp = str(timezone.now().timestamp())
         self.messages.append({
             "channel": target_id, "text": text, "timestamp": timestamp,

@@ -22,7 +22,7 @@ class InstallationAdapter(PlatformAdapter):
     def action_classes(self):
         return self.adapter.action_classes()
 
-    def post_message(self, target_id, text, blocks=None):
+    def post_message(self, target_id, text, blocks=None, thread_id=None):
         raise PolicyScriptError("Put messaging in an event handler, not setup(ctx)")
 
     def create_channel(self, name, members=(), private=True):

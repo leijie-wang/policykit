@@ -50,9 +50,14 @@ def start(event, ctx):
         # name a single favourite; here they say something about every item.
         ballot_format="score_each",
         scale=int(ctx.config.get("scale", 5)),
+        # Averages mid-rating would be read as results when they are not even
+        # a complete ballot. Each rater is told privately what they have
+        # scored so far and what they still owe.
+        reveal="at_close",
         eligible_voters=None,
     )
     run.state.set(key="vote_id", value=vote.id)
+    run.state.set(key="vote_message", value=vote.message_id)
     # No vote.changed handler at all: a scored ballot arrives in pieces, so
     # there is no moment during rating when a count means anything. The
     # deadline is the only place a decision can honestly be made.
@@ -70,6 +75,7 @@ def close_rating(event, ctx):
         ctx.post_message(
             target_id=ctx.run.state.get(key="channel"),
             text="Budget rating closed: nobody rated anything.",
+            thread_id=ctx.run.state.get(key="vote_message"),
         )
         ctx.run.state.set(key="outcome", value="no_quorum")
         ctx.run.complete()
@@ -104,6 +110,7 @@ def close_rating(event, ctx):
             if funded
             else f"Nothing reached an average of {minimum}."
         ),
+        thread_id=ctx.run.state.get(key="vote_message"),
     )
     ctx.store.increment(key="budgets_decided")
     ctx.run.complete()

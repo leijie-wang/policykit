@@ -35,6 +35,9 @@ class Vote(models.Model):
     CHOOSE_ONE, SCORE_EACH = "choose_one", "score_each"
     BALLOT_FORMATS = [(CHOOSE_ONE, CHOOSE_ONE), (SCORE_EACH, SCORE_EACH)]
 
+    LIVE, AT_CLOSE = "live", "at_close"
+    REVEALS = [(LIVE, LIVE), (AT_CLOSE, AT_CLOSE)]
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     policy = models.ForeignKey("Policy", models.CASCADE)
     run = models.ForeignKey(
@@ -49,6 +52,19 @@ class Vote(models.Model):
     )
     scale = models.PositiveSmallIntegerField(null=True)
     """The highest score a voter may give, for score_each. Null for choose_one."""
+
+    reveal = models.CharField(max_length=20, choices=REVEALS, default=LIVE)
+    """When the CHANNEL sees the breakdown: while voting, or only once closed.
+
+    A running tally changes how people vote -- the later you vote, the more you
+    know -- and that is sometimes the point and sometimes the opposite of it.
+    "at_close" shows how many have voted but not what they chose, until the
+    vote closes.
+
+    This governs display only. ctx.get_vote(...).results() always returns the
+    real numbers, because the policy has to count in order to decide; what it
+    does NOT do is put them on a screen.
+    """
 
     eligible_voters = models.JSONField(null=True)
     binding = models.JSONField(default=dict)

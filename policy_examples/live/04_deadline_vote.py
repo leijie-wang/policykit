@@ -35,9 +35,16 @@ def start(event, ctx):
         title=f"Deadline vote: approve? ({threshold} to decide, {seconds}s limit)",
         options=["approve", "reject"],
         ballot_format="choose_one",
+        # Nobody sees the split until it closes. With a deadline and a
+        # threshold, a visible tally tells the last voter whether their
+        # ballot decides it, which is a different vote from the one the
+        # policy meant to hold. Each voter still gets their own choice
+        # confirmed privately.
+        reveal="at_close",
         eligible_voters=None,
     )
     run.state.set(key="vote_id", value=vote.id)
+    run.state.set(key="vote_message", value=vote.message_id)
     vote.on(event_type="vote.changed", handler=changed)
     run.schedule(delay_seconds=seconds, handler=deadline)
 
@@ -65,6 +72,7 @@ def finish_vote(ctx, vote, reason):
         ctx.post_message(
             target_id=ctx.run.state.get(key="channel"),
             text="Closed by deadline: no quorum.",
+            thread_id=ctx.run.state.get(key="vote_message"),
         )
         ctx.run.state.set(key="outcome", value="no_quorum")
     else:
@@ -73,6 +81,7 @@ def finish_vote(ctx, vote, reason):
         ctx.post_message(
             target_id=ctx.run.state.get(key="channel"),
             text=f"Closed by {reason}. Result: {winner} ({counts})",
+            thread_id=ctx.run.state.get(key="vote_message"),
         )
     ctx.store.increment(key="deadline_votes_closed")
     ctx.run.complete()

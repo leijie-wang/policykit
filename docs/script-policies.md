@@ -132,7 +132,7 @@ implicit periodic check.
 
 ## Optional voting
 
-`run.open_vote(target=, title=, options=, ballot_format=, scale=, eligible_voters=None)`
+`run.open_vote(target=, title=, options=, ballot_format=, scale=, reveal=, eligible_voters=None)`
 returns a vote with an `id`, `.on(event_type=, handler=)`, `.results()`, `.ballots()`
 and `.close()`. Vote handlers receive `vote.changed` or `vote.closed` with the bound
 `ctx.run`; the event carries **only ids, not the tally**, so a handler re-reads
@@ -159,6 +159,24 @@ Each format is named for the instruction the voter gets, because that is the onl
 thing that differs between them. The model field is `ballot_format` and not
 `ballot`, because `vote.ballots` are the ballots people cast, and a singular one
 letter away from a plural meaning something else is a trap.
+
+`reveal="live"` (the default) shows the channel the tally as it changes;
+`reveal="at_close"` shows only how many have voted until the vote closes, and
+then the split, in the same message. A running count is sometimes the point --
+a show of hands -- and sometimes the opposite of it: with a deadline or a
+threshold, the last voter can see whether their ballot decides the matter.
+This is display only. `vote.results()` always returns the real numbers,
+because the policy has to count in order to decide.
+
+Each voter is told privately what they have on record -- "Recorded: you chose
+*yes*", or "Recorded so far: parks 4. Still to rate: roads" -- through
+Slack's ephemeral message. A vote is a single channel message, so it cannot
+show each person their own selection; without this, pressing a score button
+gave no feedback at all. Policies do not arrange it and cannot turn it off.
+
+`vote.message_id` is the message the vote lives in, so an outcome can reply
+in its thread (`ctx.post_message(..., thread_id=vote.message_id)`) instead of
+adding another line to the channel.
 
 A `score_each` ballot is built one click at a time, because that is all a Slack
 button can say, and each click merges into the voter's existing ballot. Ranking is

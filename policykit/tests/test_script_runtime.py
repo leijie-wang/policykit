@@ -58,7 +58,7 @@ class FakePlatformAdapter(PlatformAdapter):
         # using post_message's return, so answer for whatever ts it asks about.
         return list(self.reactions)
 
-    def post_message(self, target_id, text, blocks=None):
+    def post_message(self, target_id, text, blocks=None, thread_id=None):
         ts = f"ts-{len(self.posted) + 1}"
         self.posted.append(
             {"target": target_id, "text": text, "blocks": blocks or [], "ts": ts}

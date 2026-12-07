@@ -216,7 +216,7 @@ class PlatformAdapter:
     def get_message_reactions(self, channel_id, timestamp):
         raise NotImplementedError
 
-    def post_message(self, target_id, text, blocks=None):
+    def post_message(self, target_id, text, blocks=None, thread_id=None):
         """`blocks` arrive already validated by policyengine.messages."""
         raise NotImplementedError
 

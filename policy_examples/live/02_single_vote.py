@@ -31,8 +31,12 @@ def start(event, ctx):
         # Stated rather than defaulted: each voter picks one option. The
         # other format is ballot_format="score_each" -- see 07_scored_budget.
         ballot_format="choose_one",
+        # The channel watches this one's tally change, which is fine for a
+        # show of hands. 04_deadline_vote hides it instead -- see there.
+        reveal="live",
         eligible_voters=None,  # None means every workspace member may vote
     )
+    run.state.set(key="vote_message", value=vote.message_id)
     vote.on(event_type="vote.changed", handler=changed)
 
 
@@ -44,9 +48,12 @@ def changed(event, ctx):
     vote.close()
     winner = sorted(counts, key=lambda option: -counts[option])[0]
     ctx.run.state.set(key="outcome", value=winner)
+    # The outcome replies to the vote itself rather than adding another line
+    # to the channel: a decision belongs next to the ballot it came from.
     ctx.post_message(
         target_id=ctx.run.state.get(key="channel"),
         text=f"Vote closed. Result: {winner} ({counts})",
+        thread_id=ctx.run.state.get(key="vote_message"),
     )
     ctx.store.increment(key="votes_completed")
     ctx.run.complete()

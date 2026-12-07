@@ -36,6 +36,7 @@ class RunHandle:
         options=None,
         ballot_format="choose_one",
         scale=5,
+        reveal="live",
         eligible_voters=None,
     ):
         """Open a vote belonging to this run. Same arguments as ctx.open_vote."""
@@ -45,6 +46,7 @@ class RunHandle:
             options=options,
             ballot_format=ballot_format,
             scale=scale,
+            reveal=reveal,
             eligible_voters=eligible_voters,
         )
 
@@ -292,14 +294,16 @@ class PolicyRuntimeContext:
         options=None,
         ballot_format="choose_one",
         scale=5,
+        reveal="live",
         eligible_voters=None,
     ):
         """Open a vote. "choose_one" asks each voter to pick one option;
         "score_each" asks them for a number from 1 to `scale` for every option.
 
         Each format is named for the instruction the voter gets, which is the
-        only thing that differs between them. eligible_voters=None means every
-        member of the community may vote.
+        only thing that differs between them. reveal="at_close" keeps the
+        breakdown off the channel until voting ends, showing only how many
+        have voted. eligible_voters=None means every member may vote.
 
         A flat verb, like post_message and create_channel, because this DOES
         something. The old ctx.votes read like a collection of every vote the
@@ -313,6 +317,7 @@ class PolicyRuntimeContext:
             options=options,
             ballot_format=ballot_format,
             scale=scale,
+            reveal=reveal,
             eligible_voters=eligible_voters,
         )
 
@@ -369,18 +374,23 @@ class PolicyRuntimeContext:
                 "setup may register listeners and initialize state, but cannot perform external actions"
             )
 
-    def post_message(self, target_id, text, blocks=None):
-        """Post to a channel or a person. `text` is required; `blocks` are optional.
+    def post_message(self, target_id, text, blocks=None, thread_id=None):
+        """Post to a channel or a person. `text` is required; the rest is optional.
 
         `text` is the notification and the fallback, so it must stand alone --
         structured blocks are an improvement for people reading the channel,
         not a replacement for the line that reaches a phone.
+
+        `thread_id` replies under an existing message instead of adding
+        another one to the channel: pass vote.message_id to put an outcome
+        next to the ballot it came from. It is the same id a `where` filter
+        matches as data.thread_id.
         """
         self._effect("platform.post_message")
         from policyengine import messages
 
         return self._platform.post_message(
-            target_id, text, blocks=messages.validate(blocks)
+            target_id, text, blocks=messages.validate(blocks), thread_id=thread_id
         )
 
     def create_channel(self, name, members=(), private=True):

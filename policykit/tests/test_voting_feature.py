@@ -19,6 +19,103 @@ from policyengine.state import StateStore
 from tests.utils import create_slack_community_and_user
 
 
+
+class BallotVisibilityTests(TestCase):
+    """What the channel sees while voting, and what one voter is told."""
+
+    def setUp(self):
+        self.slack, self.user = create_slack_community_and_user()
+        self.adapter = SlackPlatformAdapter(self.slack.community)
+        self.calls = []
+
+        def api(method, values):
+            self.calls.append((method, values))
+            return {"channel": values.get("channel"), "ts": values.get("ts", "bot-1")}
+
+        transport = patch.object(
+            SlackCommunity, "_make_generic_api_call", side_effect=api
+        )
+        transport.start()
+        self.addCleanup(transport.stop)
+
+    def open_vote(self, **fields):
+        policy = Policy.objects.create(
+            community=self.slack.community, kind="platform", name="Visibility",
+            script_code="def setup(ctx): pass\n",
+        )
+        install_script_policy(policy, platform=self.adapter)
+        ctx = PolicyRuntimeContext(policy, platform=self.adapter)
+        fields.setdefault("options", ["yes", "no"])
+        return ctx.open_vote(target="C1", title="Pick", **fields)
+
+    def test_at_close_shows_turnout_while_open_and_the_split_once_closed(self):
+        from integrations.slack.voting import SlackVotingProvider
+        from policyengine.features.voting import record_ballot
+        from policyengine.features.models import Vote
+
+        handle = self.open_vote(reveal="at_close")
+        vote = Vote.objects.get(pk=handle.id)
+        record_ballot(vote, "U1", "yes")
+        vote.refresh_from_db()
+        provider = SlackVotingProvider(self.slack)
+        self.assertEqual(provider.standing(vote), "1 ballot(s) cast · results when voting closes")
+        # The POLICY can always count; only the channel is kept waiting.
+        self.assertEqual(handle.results(), {"yes": 1, "no": 0})
+        handle.close()
+        vote.refresh_from_db()
+        self.assertEqual(provider.standing(vote), "yes: 1 · no: 0")
+
+    def test_live_is_still_the_default_and_shows_the_split(self):
+        from integrations.slack.voting import SlackVotingProvider
+        from policyengine.features.models import Vote
+
+        vote = Vote.objects.get(pk=self.open_vote().id)
+        self.assertEqual(vote.reveal, "live")
+        self.assertEqual(SlackVotingProvider(self.slack).standing(vote), "yes: 0 · no: 0")
+
+    def test_a_voter_is_told_their_own_choice_and_what_is_left_to_rate(self):
+        from integrations.slack.voting import SlackVotingProvider
+        from policyengine.features.voting import record_ballot
+        from policyengine.features.models import Vote
+
+        provider = SlackVotingProvider(self.slack)
+        picked = Vote.objects.get(pk=self.open_vote().id)
+        record_ballot(picked, "U1", "yes")
+        self.assertEqual(provider.confirmation(picked, "U1"), "Recorded: you chose *yes*.")
+        # Nothing is said to somebody who has not voted.
+        self.assertEqual(provider.confirmation(picked, "U9"), "")
+
+        scored = Vote.objects.get(
+            pk=self.open_vote(
+                ballot_format="score_each", scale=5, options=["parks", "roads"]
+            ).id
+        )
+        record_ballot(scored, "U1", {"parks": 4})
+        self.assertEqual(
+            provider.confirmation(scored, "U1"),
+            "Recorded so far: parks 4. Still to rate: roads.",
+        )
+        record_ballot(scored, "U1", {"roads": 2})
+        self.assertEqual(
+            provider.confirmation(scored, "U1"),
+            "Recorded so far: parks 4, roads 2. All rated.",
+        )
+
+    def test_the_confirmation_goes_to_one_member_not_the_channel(self):
+        from integrations.slack.voting import SlackVotingProvider
+        from policyengine.features.voting import record_ballot
+        from policyengine.features.models import Vote
+
+        vote = Vote.objects.get(pk=self.open_vote().id)
+        record_ballot(vote, "U1", "yes")
+        self.calls.clear()
+        SlackVotingProvider(self.slack).confirm(vote, "U1")
+        method, values = self.calls[-1]
+        self.assertEqual(method, "chat.postEphemeral")
+        self.assertEqual(values["user"], "U1")
+        self.assertIn("you chose *yes*", values["text"])
+
+
 class VotingFeatureTests(TestCase):
     def setUp(self):
         self.slack, self.user = create_slack_community_and_user()

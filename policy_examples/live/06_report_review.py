@@ -204,6 +204,9 @@ def start_deliberation(ctx):
         title=f"Case {number}: decision",
         options=list(ctx.config.get("decisions", DECISIONS)),
         ballot_format="choose_one",
+        # Moderators should not be able to count each other's votes before
+        # casting their own.
+        reveal="at_close",
         eligible_voters=moderators,
     )
     run.state.set(key="decision_vote", value=decision.id)

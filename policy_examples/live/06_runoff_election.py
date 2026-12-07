@@ -16,10 +16,19 @@ Configuration:
 """
 
 def setup(ctx):
+    # Route in the filter, not in the handler. The channel is an indexed
+    # equality, so the database prunes on it; the command prefix and the
+    # bot_id check run in events.matches() before any delivery row is
+    # created. Ordinary chatter therefore reaches no policy at all.
     ctx.on(
         event_type="slack.message",
         handler=start,
-        where={"data.channel_id": "__CHANNEL__"},
+        where={
+            "data.channel_id": "__CHANNEL__",
+            "data.text": {"iprefix": "pk election"},
+            "data.bot_id": {"exists": False},
+            "actor_id": {"not": ""},
+        },
     )
 
 
@@ -75,8 +84,6 @@ def open_round(ctx, run, number, options):
 
 
 def start(event, ctx):
-    if event.data.get("bot_id") or not event.actor_id:
-        return
     if event.data.get("text", "").strip().lower() != "pk election":
         return
     options = candidates(ctx)

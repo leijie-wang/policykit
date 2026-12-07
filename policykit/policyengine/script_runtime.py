@@ -451,7 +451,15 @@ def build_manifest(adapter_cls=None):
         "request_methods": _describe_methods(RequestHandle, "ctx.request."),
         "run_properties": ["id", "status", "state", "votes"],
         "vote_properties": ["id", "status"],
-        "routing": "where compares scalar values (or {'in': [...]}), on actor_id/mode/platform_id/data.<field>. Run listeners bind ctx.run. Complex filters stay in handlers.",
+        "routing": (
+            "where filters on actor_id/mode/platform_id/data.<field>, one operator "
+            "per field: a scalar for equality, {'in': [...]}, {'not': value or "
+            "[values]}, {'prefix': text}, {'contains': text}, {'exists': bool}. "
+            "Text comparison is case-sensitive. Use {'data.bot_id': {'exists': "
+            "False}} to ignore the bot's own messages. No regex or numeric "
+            "comparison: anything else stays in the handler. Run listeners bind "
+            "ctx.run."
+        ),
         "platform": adapter_cls.platform,
         "ctx_methods": _describe_methods(PolicyRuntimeContext, "ctx.")
         + _describe_methods(PolicyStore, "ctx.store."),

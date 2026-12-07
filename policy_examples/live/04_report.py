@@ -14,13 +14,16 @@ def setup(ctx):
     ctx.on(
         event_type="slack.message",
         handler=begin,
-        where={"data.channel_id": "__CHANNEL__"},
+        where={
+            "data.channel_id": "__CHANNEL__",
+            "data.text": {"iprefix": "report:"},
+            "data.bot_id": {"exists": False},
+            "actor_id": {"not": ""},
+        },
     )
 
 
 def begin(event, ctx):
-    if event.data.get("bot_id") or not event.actor_id:
-        return
     text = event.data.get("text", "").strip()
     if not text.lower().startswith("report:"):
         return
@@ -35,7 +38,11 @@ def begin(event, ctx):
     run.on(
         event_type="slack.message",
         handler=reply,
-        where={"data.thread_id": event.data["message_id"]},
+        where={
+            "data.thread_id": event.data["message_id"],
+            "data.bot_id": {"exists": False},
+            "actor_id": {"not": ""},
+        },
     )
     ctx.post_message(
         target_id=event.data["channel_id"],
@@ -45,8 +52,6 @@ def begin(event, ctx):
 
 
 def reply(event, ctx):
-    if event.data.get("bot_id") or not event.actor_id:
-        return
     text = event.data.get("text", "").strip().lower()
     # Atomic, like the policy-scoped store: run state is the same StateStore
     # with a run attached, so two replies arriving together cannot both read

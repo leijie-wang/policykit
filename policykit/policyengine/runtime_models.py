@@ -129,6 +129,36 @@ class EventSubscription(models.Model):
         unique_together = ("policy", "registration_key")
 
 
+class SubscriptionFilter(models.Model):
+    """One exact-equality condition, denormalised so the database can prune.
+
+    Matching a subscription is the inverse of a normal query: the row holds the
+    PREDICATE and the event supplies the value. Without this table, every
+    active subscription for an event type is loaded and tested in Python, so a
+    channel with N listening policies pays N rows per message.
+
+    Only exact equality lands here, because that is the identity routing case
+    (channel_id, thread_id, vote_id) and the one with high cardinality. Richer
+    operators stay in events.matches(), which runs second on an already small
+    set. This table is therefore only ever allowed to be CONSERVATIVE: it may
+    leave in a subscription that matches() will reject, never take out one that
+    matches() would have accepted.
+
+    Values are stored as canonical JSON text so that 1, "1", 1.0 and true stay
+    distinct, matching the type-strict comparison in matches().
+    """
+
+    subscription = models.ForeignKey(
+        EventSubscription, models.CASCADE, related_name="exact_filters"
+    )
+    field = models.CharField(max_length=160)
+    value = models.CharField(max_length=255)
+
+    class Meta:
+        indexes = [models.Index(fields=["field", "value"])]
+        unique_together = ("subscription", "field")
+
+
 class EventDelivery(models.Model):
     event = models.ForeignKey(PolicyEvent, models.CASCADE, related_name="deliveries")
     subscription = models.ForeignKey(EventSubscription, models.CASCADE)

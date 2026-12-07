@@ -38,7 +38,24 @@ values are JSON, and `.increment()` / `.setdefault()` are atomic. Namespace view
 (`ctx.store.namespace("reports")`) stay inside the same owner's scope.
 
 `ctx.on(type, handler, where={...})` registers a policy listener; `run.on(...)`
-registers a run listener. Filters compare scalar values or `{"in": [values]}` on
+registers a run listener. A filter takes one operator per field -- a bare scalar
+for type-strict equality, or `{"in": [...]}`, `{"not": value}` (also a list, for
+none-of), `{"prefix": text}`, `{"contains": text}`, `{"exists": true|false}`.
+Text comparison is case-sensitive, because routing should not silently fold
+case; handlers normalise text anyway.
+
+Equality conditions are indexed in `SubscriptionFilter` and pruned by the
+database, so a channel with many listening policies does not load all of them
+for every message. The other operators run in `events.matches()` afterwards, on
+an already small set. That makes the index only ever conservative: it may leave
+in a subscription `matches()` rejects, never remove one it would accept.
+
+Deliberately unsupported: regular expressions (a pathological pattern would run
+for every event with no capability check in front of it), numeric comparison,
+cross-field tests, and anything reading state. The test for a new operator is
+whether it can be decided from the event alone, in constant time, with no I/O.
+
+Filters compare scalar values on
 `actor_id`, `mode`, `platform_id`, and `data.<field>`. Slack interactions expose
 `data.action_id`, `data.message_id`, and `data.value`. Filters need not express all
 business logic. Repeated registration with identical owner/revision/conditions is

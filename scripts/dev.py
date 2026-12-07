@@ -176,6 +176,40 @@ def service_environment(name):
     return env
 
 
+# The services that execute policy code, as opposed to serving assets.
+CODE_SERVICES = ("backend", "coding_agent", "worker", "beat")
+
+
+def stale_services():
+    """Running services that started before the code they are running was written.
+
+    A long-running worker holds imported modules in memory, so editing the
+    engine and then installing policies leaves new data being read by old
+    code. That is not a theoretical hazard: renaming the filter operators and
+    reinstalling, without a restart, made every policy in the channel answer
+    one command, because the old process did not recognise the new operator
+    names and its matcher failed open.
+    """
+    newest = max(
+        (path.stat().st_mtime for path in (ROOT / "policykit").rglob("*.py")
+         if "__pycache__" not in path.parts),
+        default=0,
+    )
+    stale = []
+    for name, entry in load_state().items():
+        if name not in CODE_SERVICES or not running(entry) or not entry.get("started"):
+            continue
+        try:
+            started = time.mktime(
+                time.strptime(entry["started"], "%a %b %d %H:%M:%S %Y")
+            )
+        except ValueError:
+            continue
+        if started < newest:
+            stale.append(name)
+    return stale
+
+
 def launch(name, args, cwd, marker):
     state = load_state()
     if name in state and running(state[name]):
@@ -317,5 +351,12 @@ if __name__ == "__main__":
         up()
     elif args.action == "seed": manage("seed_local_demo")
     else:
+        stale = stale_services()
         for name, entry in load_state().items():
-            print(f"{name}: {'running' if running(entry) else 'stopped'}")
+            state = "running" if running(entry) else "stopped"
+            if name in stale:
+                state += "  (STALE: started before the current code was written)"
+            print(f"{name}: {state}")
+        if stale:
+            print("\nRun `restart` before exercising policies: these services are "
+                  "executing code older than the files on disk.")

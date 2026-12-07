@@ -18,6 +18,7 @@ import {
   DialogFooter,
   DialogHeader,
 } from "../react-aria-components-tailwind-starter/dialog";
+import { CodeEditor } from "../components/CodeEditor";
 import { Runtime } from "./Runtime";
 import { exampleCode, exampleDraft } from "./example";
 import { emptyState } from "./model";
@@ -93,7 +94,7 @@ function OriginalAuthoring({
       queryClient.invalidateQueries({ queryKey: ["data"] });
       setDetails(false);
       tell("saved", { name: result.name });
-      navigate(`/policies/${result.id}`, { replace: true });
+      navigate(`/policies/${result.id}/edit`, { replace: true });
     },
     onError: (error) => tell("error", { message: error.message }),
   });
@@ -244,15 +245,11 @@ function OriginalAuthoring({
               </SelectField>
               <>
                 <label htmlFor="policy-code">PolicyKit script</label>
-                <TextArea
-                  id="policy-code"
-                  className="script-editor"
-                  rows={12}
-                  spellCheck={false}
+                <CodeEditor
                   value={draft.code}
-                  onChange={(e) => edit("code", e.target.value)}
-                  maxLength={100000}
+                  onChange={(value) => edit("code", value)}
                   readOnly={readOnly}
+                  label="PolicyKit script"
                 />
               </>
               {policy?.needs_rewrite && (

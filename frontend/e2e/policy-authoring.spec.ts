@@ -253,7 +253,7 @@ test("conversation, original review and inline edits survive saving and reopenin
     fullPage: true,
   });
   await ui.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(page).toHaveURL(/policies\/501$/);
+  await expect(page).toHaveURL(/policies\/501\/edit$/);
   await page.reload();
   await expect(ui.locator(".rv-done")).toBeVisible();
   const state = f.getPolicy().authoring as AuthoringState;
@@ -269,23 +269,24 @@ test("conversation, original review and inline edits survive saving and reopenin
   expect(f.errors).toEqual([]);
 });
 
-test("chat errors keep the draft and typed message; installed policies retain read-only code", async ({
+test("chat errors keep the draft and typed message; installed policies open on read-only code", async ({
   page,
 }) => {
   const f = await fixture(page, { live: true, installed: true });
   await page.goto("/policies/501");
-  const ui = frame(page);
-  await ui.getByRole("button", { name: "Policy details & code" }).click();
-  await expect(page.getByLabel("PolicyKit script")).toHaveAttribute(
-    "readonly",
-    "",
-  );
+  // Code first: no assistant iframe, and the script is not editable.
+  await expect(page.locator("iframe")).toHaveCount(0);
+  const script = page.getByLabel("Script for Message review");
+  await expect(script).toContainText("def setup(ctx)");
+  await expect(script).toHaveAttribute("contenteditable", "false");
+  await expect(
+    page.getByRole("link", { name: "Edit with assistant" }),
+  ).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Propose removal" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Close", exact: true }).last().click();
-  await expect(ui.locator("#pk-save")).toBeHidden();
   await page.goto("/policies/new");
+  const ui = frame(page);
   await ui.getByRole("button", { name: "Load example" }).click();
   await ui.locator("#user-input").fill("Fail");
   await ui.locator("#send-btn").click();
@@ -316,7 +317,7 @@ test("generation is manual, queues once, and saving the tested draft does not in
   expect(f.calls.filter((c) => c.path.endsWith("/runs"))).toHaveLength(1);
   await ui.locator("#code-close-btn").click();
   await ui.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(page).toHaveURL(/policies\/501$/);
+  await expect(page).toHaveURL(/policies\/501\/edit$/);
   expect(f.getPolicy().script_code).toBe(generatedCode);
   expect(f.calls.some((c) => c.path.endsWith("/install"))).toBe(false);
   expect(f.errors).toEqual([]);
@@ -324,7 +325,7 @@ test("generation is manual, queues once, and saving the tested draft does not in
 
 test("generation preserves the saved draft configuration", async ({ page }) => {
   const f = await fixture(page, { live: true, configuration: { quorum: 3 } });
-  await page.goto("/policies/501");
+  await page.goto("/policies/501/edit");
   const ui = frame(page);
   await ui.locator('[data-view="blocks"]').click();
   await ui.locator("#summary-generate-btn").click();
@@ -382,7 +383,9 @@ test("installation requires an explicit click and opens the installed policy", a
     "Install in Example community",
   );
   await ui.locator("#code-deploy-btn").click();
+  // Installing lands on the code view, not back in the assistant.
   await expect(page).toHaveURL(/policies\/501$/);
+  await expect(page.getByLabel("Script for Message review")).toBeVisible();
   expect(f.calls.filter((c) => c.path.endsWith("/install"))).toEqual([
     { path: "/api/app/agent/runs/test-run/install", data: { confirm: true } },
   ]);
@@ -406,4 +409,22 @@ test("failed scenarios keep code reviewable and installation disabled", async ({
   );
   await expect(ui.locator("#code-deploy-btn")).toBeDisabled();
   expect(f.calls.some((c) => c.path.endsWith("/install"))).toBe(false);
+});
+
+test("a draft opens on its code and links to the assistant", async ({
+  page,
+}) => {
+  const f = await fixture(page, { live: true });
+  await page.goto("/policies/501");
+  const script = page.getByLabel("Script for Message review");
+  await expect(script).toContainText("def setup(ctx)");
+  // An editor, not a textarea: line-number gutter and tokenised spans.
+  await expect(page.locator(".cm-gutters")).toBeVisible();
+  await expect(page.locator(".cm-lineNumbers")).toBeVisible();
+  await expect(script.locator("span").first()).toBeVisible();
+  await expect(page.getByText("Draft", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Edit with assistant" }).click();
+  await expect(page).toHaveURL(/policies\/501\/edit$/);
+  await expect(frame(page).locator("#pk-policy-name")).toBeVisible();
+  expect(f.errors).toEqual([]);
 });

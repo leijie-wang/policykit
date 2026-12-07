@@ -3,9 +3,10 @@
 The application runs from `frontend/` and `policykit/`. Documentation is under
 `docs/`; `scripts/` and `docker/` own local service/build tooling.
 
-The main `repos/policykit` folder checks out `refactor/script-policy-only` as of
-November 20. `.local/worktrees/script-policy` is a detached snapshot retained for
-the previously running native Slack setup, not the active development checkout.
+The main `repos/policykit` folder checks out `refactor/script-policy-only` and,
+since December 6, is also what the Slack-connected stack runs.
+`.local/worktrees/script-policy` is a detached snapshot kept only for reference;
+nothing runs from it. See "Which checkout serves Slack" in `slack-local.md`.
 
 | Path | Keep or remove? |
 | --- | --- |

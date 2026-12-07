@@ -346,7 +346,7 @@ test("adding a bot policy uses the authoring interface and constitutional defaul
     path: info.outputPath("policy-editor.png"),
   });
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(page).toHaveURL(/policies\/100$/);
+  await expect(page).toHaveURL(/policies\/100\/edit$/);
   await expect(authoring.locator("#pk-policy-name")).toHaveText(
     "Review role changes",
   );

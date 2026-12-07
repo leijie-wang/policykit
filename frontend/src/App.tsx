@@ -28,6 +28,7 @@ import { Members } from "./members";
 import { Logs } from "./logs";
 import { Settings } from "./settings";
 import { AuthoringPage } from "./policy-authoring/AuthoringPage";
+import { PolicyView } from "./policy-authoring/PolicyView";
 import { Workbench } from "./pages/Workbench";
 import { Actions, Connection, Onboarding } from "./pages/Community";
 import { Icon, type IconName } from "./components/ui/icon";
@@ -275,7 +276,7 @@ export function App() {
         <Route path="policies" element={<Navigate to="/" replace />} />
         <Route path="policies/new" element={<AuthoringPage />} />
         <Route path="policies/:policyId/edit" element={<AuthoringPage />} />
-        <Route path="policies/:policyId" element={<AuthoringPage />} />
+        <Route path="policies/:policyId" element={<PolicyView />} />
         <Route
           path="workbench"
           element={<Navigate to="/policies/new" replace />}

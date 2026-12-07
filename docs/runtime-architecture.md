@@ -103,9 +103,10 @@ instructions, and [coding-agent.md](coding-agent.md) for authoring/testing.
 
 ## Active checkout and historical data (2026-11-20)
 
-`repos/policykit` now checks out `refactor/script-policy-only`. The hidden linked
-worktree is detached at the previous reviewed commit to preserve the source used
-by the existing Slack-connected processes. Develop and review in the main folder.
+`repos/policykit` now checks out `refactor/script-policy-only`. **Since
+2026-12-06 the Slack-connected stack runs from this folder too.** The hidden
+linked worktree is a detached snapshot kept for reference only; nothing runs
+from it. Develop, review and deploy in the main folder.
 
 Migration `0036_mark_historical_links` and the accompanying logger/webapi migrations
 rename Python attributes to `legacy_*` while preserving the original database

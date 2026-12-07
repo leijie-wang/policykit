@@ -49,4 +49,9 @@ export type PolicyRecord = {
   configuration?: Record<string, unknown>;
   capabilities?: string[];
   revision?: number;
+  subscriptions?: {
+    event_type: string;
+    handler: string;
+    conditions?: Record<string, unknown> | null;
+  }[];
 };

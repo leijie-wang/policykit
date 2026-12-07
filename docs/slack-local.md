@@ -33,17 +33,37 @@ workspace is not connected, the login page now explains this and highlights
 configuration errors also display a recovery message instead of a silent return
 to the first page. Failed installations do not create partial PolicyKit communities.
 
-## Checkout location update (November 20, 2026)
+## Which checkout serves Slack (updated December 6, 2026)
 
-Active development now uses `repos/policykit` on `refactor/script-policy-only`.
-The linked worktree described below is detached at the last reviewed commit so
-existing Slack-connected processes keep their original source. They have not been
-migrated or restarted as part of the proposal cleanup. The isolated architecture
-demo uses its own Docker database and serves port 5176.
+`.local/script-policy-dev` now runs **`repos/policykit`**, the main checkout on
+`refactor/script-policy-only`. Verify after any restart:
 
-The launcher commands below refer to that older connected setup. Switching its
-source to the main folder also requires a reviewed database upgrade and policy
-reinstallation; a Git checkout change alone does not migrate that database.
+```sh
+lsof -a -p "$(pgrep -f 'manage.py runserver')" -d cwd -Fn
+```
+
+Until December 6 the launcher ran the detached worktree
+`.local/worktrees/script-policy`, which had fallen five commits behind. That is a
+trap worth understanding, because it produces false results rather than errors:
+an edit in the main folder passes the test suite, passes rehearsal and passes any
+check run from a shell there, while the webserver handling real Slack events runs
+different code. The Slack vote fix in `cd8c0c7d` was "verified" that way and was
+still broken in the workspace; the same `pk vote` failed as delivery #47 and
+succeeded as #52 once the launcher was switched, with no code change between them.
+
+The precondition the earlier note recorded — a reviewed database upgrade — was met
+on December 6: `policykit_slack_scripts` was migrated onto this branch with a
+backup in `.local/backups/2026-12-06-pre-refactor-migration/`.
+
+The worktree is kept only for reference. Nothing runs from it, and it is detached
+at `0eb617be`. `POLICYKIT_LOCAL_DIR` still pins the shared `.local`, so the
+database, Redis queue, virtual environment and credentials are unchanged.
+
+### macOS note
+
+`pg_ctl` fails with "postmaster became multithreaded during startup" unless the
+locale is set, so bring the stack up as `LC_ALL=C .local/script-policy-dev up`.
+The isolated architecture demo uses its own Docker database and serves port 5176.
 
 ## Connected script-policy setup recorded November 16, 2026
 

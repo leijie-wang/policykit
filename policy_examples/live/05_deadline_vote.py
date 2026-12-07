@@ -20,7 +20,7 @@ def setup(ctx):
         event_type="slack.message",
         handler=start,
         where={
-            "data.channel_id": "__CHANNEL__",
+            "data.channel_id": ctx.config["channel"],
             "data.text": {"iprefix": "pk deadline"},
             # One condition instead of two: not a bot (so this policy never
             # answers its own output) and not a system event.
@@ -40,7 +40,7 @@ def start(event, ctx):
         target=event.data["channel_id"],
         title=f"Deadline vote: approve? ({threshold} to decide, {seconds}s limit)",
         options=["approve", "reject"],
-        ballot="one",
+        ballot_format="choose_one",
         eligible_voters=None,
     )
     run.state.set(key="vote_id", value=vote.id)

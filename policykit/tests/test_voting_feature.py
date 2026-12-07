@@ -92,11 +92,11 @@ class VotingFeatureTests(TestCase):
             target="C1",
             title="Rate each proposal",
             options=["parks", "roads", "library"],
-            ballot="score",
+            ballot_format="score_each",
             scale=5,
         )
         vote = Vote.objects.get(pk=handle.id)
-        self.assertEqual(vote.ballot, "score")
+        self.assertEqual(vote.ballot_format, "score_each")
         self.assertEqual(vote.scale, 5)
 
         self.score(vote, "U1", "parks", 5)
@@ -117,7 +117,7 @@ class VotingFeatureTests(TestCase):
     def test_a_scored_ballot_rejects_values_off_the_scale(self):
         run = self.ctx.start_run("Budget")
         handle = run.open_vote(
-            target="C1", title="Rate", options=["a", "b"], ballot="score", scale=3
+            target="C1", title="Rate", options=["a", "b"], ballot_format="score_each", scale=3
         )
         vote = Vote.objects.get(pk=handle.id)
         from policyengine.features.voting import record_ballot
@@ -131,7 +131,7 @@ class VotingFeatureTests(TestCase):
     def test_a_scored_vote_renders_a_button_row_for_every_option(self):
         run = self.ctx.start_run("Budget")
         run.open_vote(
-            target="C1", title="Rate", options=["a", "b"], ballot="score", scale=4
+            target="C1", title="Rate", options=["a", "b"], ballot_format="score_each", scale=4
         )
         blocks = self.last_blocks()
         rows = [b for b in blocks if b["type"] == "actions"]
@@ -146,7 +146,7 @@ class VotingFeatureTests(TestCase):
         run = self.ctx.start_run("Adopt")
         handle = run.open_vote(target="C1", title="Adopt?", options=["yes", "no"])
         vote = Vote.objects.get(pk=handle.id)
-        self.assertEqual(vote.ballot, "one")
+        self.assertEqual(vote.ballot_format, "choose_one")
         self.assertIsNone(vote.scale)
         self.cast(vote, "U1", "yes")
         self.assertEqual(tally(vote), {"yes": 1, "no": 0})

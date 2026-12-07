@@ -9,7 +9,12 @@
     {
       "name": "run.cancel",
       "signature": "run.cancel()",
-      "description": ""
+      "description": "End the process without an outcome, cancelling its timers and votes."
+    },
+    {
+      "name": "run.cancel_timer",
+      "signature": "run.cancel_timer(timer_id)",
+      "description": "Drop one pending timer of this run."
     },
     {
       "name": "run.complete",
@@ -28,13 +33,13 @@
     },
     {
       "name": "run.open_vote",
-      "signature": "run.open_vote(target, title, options=None, ballot='one', scale=5, eligible_voters=None)",
-      "description": "Open a vote belonging to this run."
+      "signature": "run.open_vote(target, title, options=None, ballot_format='choose_one', scale=5, eligible_voters=None)",
+      "description": "Open a vote belonging to this run. Same arguments as ctx.open_vote."
     },
     {
       "name": "run.pause",
       "signature": "run.pause()",
-      "description": ""
+      "description": "Stop hearing events and firing timers, keeping both for resume()."
     },
     {
       "name": "run.resume",
@@ -44,19 +49,19 @@
     {
       "name": "run.schedule",
       "signature": "run.schedule(delay_seconds, handler)",
-      "description": "Schedule a callback bound to this run and its pinned revision."
+      "description": "Wait, then call handler(event, ctx) on this run and its pinned revision."
     }
   ],
   "vote_methods": [
     {
       "name": "vote.ballots",
       "signature": "vote.ballots()",
-      "description": ""
+      "description": "Every ballot as [{\"voter\", \"value\"}], for a policy that counts its own."
     },
     {
       "name": "vote.close",
       "signature": "vote.close()",
-      "description": ""
+      "description": "Stop accepting ballots, grey out the platform UI, and return the tally."
     },
     {
       "name": "vote.on",
@@ -69,46 +74,38 @@
       "description": "Counts, without any built-in pass/fail or majority rule."
     }
   ],
-  "request_methods": [
-    {
-      "name": "ctx.request.approve",
-      "signature": "ctx.request.approve()",
-      "description": ""
-    },
-    {
-      "name": "ctx.request.reject",
-      "signature": "ctx.request.reject()",
-      "description": ""
-    }
-  ],
   "run_properties": [
     "id",
     "status",
     "state"
   ],
-  "conventions": "One shape for everything. Every handler takes exactly (event, ctx), including timer callbacks, whose event is the occurrence they were scheduled from or None. A function handed to the engine is always the `handler` argument. Listener calls are (event_type, handler, where) in that order: ctx.on, run.on, vote.on. Things the policy DOES are flat verbs on ctx -- post_message, create_channel, open_vote, get_vote, schedule, on. Things it reads or holds are namespaces -- ctx.store, ctx.config, ctx.run, ctx.runs, ctx.request. A key/value call takes `key` first. Call everything with keyword arguments.",
+  "request_properties": [
+    "id",
+    "status"
+  ],
+  "conventions": "One shape for everything. Every handler takes exactly (event, ctx), including timer callbacks, whose event is the occurrence they were scheduled from or None. A function handed to the engine is always the `handler` argument. Listener calls are (event_type, handler, where) in that order: ctx.on, run.on, vote.on. Things the policy DOES are flat verbs on ctx -- post_message, create_channel, open_vote, get_vote, start_run, get_run, schedule, approve, reject, on. Things it reads or holds are namespaces -- ctx.store, ctx.config, ctx.run, ctx.request. There is exactly one noun called run, ctx.run, and it is the run this delivery belongs to. A key/value call takes `key` first. Call everything with keyword arguments: argument order is not a promise, names are.",
   "vote_properties": [
     "id",
     "status"
   ],
-  "routing": "where filters on author/actor_id/mode/platform_id/data.<field>, one operator per field: a scalar for equality, {'in': [...]}, {'not': value or [values]}, {'prefix': text}, {'iprefix': text}, {'contains': text}, {'icontains': text}, {'exists': bool}. Text comparison is case-sensitive unless the operator starts with i. Use {'author': 'member'} to hear only identified community members -- that is how a policy avoids answering its own messages, and it replaces the older bot_id/actor_id pair. 'bot' is any app including this policy's own output; 'system' is an occurrence with no actor. No regex or numeric comparison: anything else stays in the handler. Run listeners bind ctx.run.",
+  "routing": "Every `where` field is a path on the event object the handler receives: event.data['channel_id'] is 'data.channel_id', event.author is 'author'. data.* is the platform's own payload for this event type (see events below); the rest is the engine's. The prefix is what tells a reader which is which. where filters on author/actor_id/mode/platform_id/data.<field>, one operator per field: a scalar for equality, {'in': [...]}, {'not': value or [values]}, {'prefix': text}, {'iprefix': text}, {'contains': text}, {'icontains': text}, {'exists': bool}. Text comparison is case-sensitive unless the operator starts with i. Use {'author': 'member'} to hear only identified community members -- that is how a policy avoids answering its own messages, and it replaces the older bot_id/actor_id pair. 'bot' is any app including this policy's own output; 'system' is an occurrence with no actor. No regex or numeric comparison: anything else stays in the handler. Run listeners bind ctx.run.",
   "platform": "slack",
   "diagnostics": "The engine records every attempt to run this script -- install, event handler and timer -- with the traceback through the script's own lines, and records any subscription that was one filter condition away from firing. Read them with GET agent/diagnostics or `manage.py policy_diagnostics --failures`. A rehearsal report carries the same records as scenario.diagnostics and scenario.near_misses. Do not add logging to make a failure visible; ctx.log() is for what only the policy knows.",
   "ctx_methods": [
     {
       "name": "ctx.approve",
       "signature": "ctx.approve()",
-      "description": "Compatibility spelling for ctx.request.approve(); only valid for a governed request."
+      "description": "Allow the request this delivery is deciding. Read it via ctx.request."
     },
     {
       "name": "ctx.cancel_timer",
       "signature": "ctx.cancel_timer(timer_id)",
-      "description": ""
+      "description": "Drop one pending timer by the id ctx.schedule() returned."
     },
     {
       "name": "ctx.create_channel",
       "signature": "ctx.create_channel(name, members=(), private=True)",
-      "description": "Open a channel for this process and return {\"id\", \"name\"}. Private by default: a policy that opens a channel is almost always doing it to keep a case off the main channel, so the safe default is the quiet one. `members` are invited after creation, and a member the platform refuses is reported rather than silently dropped."
+      "description": "Open a channel for this process and return {\"id\", \"name\"}."
     },
     {
       "name": "ctx.execute_action",
@@ -118,32 +115,32 @@
     {
       "name": "ctx.get_channel",
       "signature": "ctx.get_channel(channel_id)",
-      "description": ""
+      "description": "One channel by id, or None if this installation cannot see it."
     },
     {
       "name": "ctx.get_channels",
       "signature": "ctx.get_channels()",
-      "description": ""
+      "description": "Every channel this installation can see, each with .id and .name."
     },
     {
       "name": "ctx.get_members",
       "signature": "ctx.get_members()",
-      "description": ""
+      "description": "Community members, each with .id, .name and .roles -- how a policy finds who holds a role, e.g. who moderates."
     },
     {
       "name": "ctx.get_message_reactions",
       "signature": "ctx.get_message_reactions(channel_id, timestamp)",
-      "description": ""
+      "description": "Reactions on one message: a lightweight vote nobody has to click twice."
     },
     {
       "name": "ctx.get_run",
       "signature": "ctx.get_run(run_id)",
-      "description": "Reopen an owned active/paused run by an ID the policy stored itself."
+      "description": "Reopen an owned, unfinished run by an ID the policy stored itself."
     },
     {
       "name": "ctx.get_user",
       "signature": "ctx.get_user(user_id)",
-      "description": ""
+      "description": "One platform user as the integration reports them."
     },
     {
       "name": "ctx.get_vote",
@@ -153,17 +150,17 @@
     {
       "name": "ctx.log",
       "signature": "ctx.log(message, level='info')",
-      "description": ""
+      "description": "Record something only the policy knows -- \"no quorum yet, waiting\"."
     },
     {
       "name": "ctx.now",
       "signature": "ctx.now()",
-      "description": ""
+      "description": "The engine's clock, so a policy, its timers and a rehearsal agree."
     },
     {
       "name": "ctx.off",
       "signature": "ctx.off(subscription_id)",
-      "description": ""
+      "description": "Stop a listener this policy registered, by the id ctx.on() returned."
     },
     {
       "name": "ctx.on",
@@ -172,38 +169,38 @@
     },
     {
       "name": "ctx.open_vote",
-      "signature": "ctx.open_vote(target, title, options=None, ballot='one', scale=5, eligible_voters=None)",
-      "description": "Open a vote. ballot=\"one\" is a single choice, \"score\" a 1..scale rating. A flat verb, like post_message and create_channel, because this DOES something. The old ctx.votes read like a collection of every vote the policy ever held, and it never was one."
+      "signature": "ctx.open_vote(target, title, options=None, ballot_format='choose_one', scale=5, eligible_voters=None)",
+      "description": "Open a vote. \"choose_one\" asks each voter to pick one option; \"score_each\" asks them for a number from 1 to `scale` for every option."
     },
     {
       "name": "ctx.post_message",
       "signature": "ctx.post_message(target_id, text, blocks=None)",
-      "description": "Post to a channel or a person. `text` is required; `blocks` are optional. `text` is the notification and the fallback, so it must stand alone -- structured blocks are an improvement for people reading the channel, not a replacement for the line that reaches a phone."
+      "description": "Post to a channel or a person. `text` is required; `blocks` are optional."
     },
     {
       "name": "ctx.reject",
       "signature": "ctx.reject()",
-      "description": "Reject an explicit request. Never deletes an observed platform message."
+      "description": "Refuse the request. Never deletes an observed platform message."
     },
     {
       "name": "ctx.schedule",
       "signature": "ctx.schedule(delay_seconds, handler)",
-      "description": "One durable callback, called with (event, ctx) like every handler. There are deliberately no saved arguments. They used to exist, and they gave callbacks a different signature from event handlers for the sake of data that belongs in run state anyway -- state survives restarts, is readable afterwards, and is already where the rest of the process keeps what it knows."
+      "description": "Wait, then call `handler(event, ctx)`. Returns the timer's id."
     },
     {
       "name": "ctx.start_run",
       "signature": "ctx.start_run(label='', state=None)",
-      "description": "Begin one governance process and return its handle. A flat verb, not ctx.runs.start: `ctx.run` (the run this delivery belongs to) and `ctx.runs` (the thing that makes runs) were two different kinds of object one letter apart, which is a trap. Now there is exactly one noun called run -- ctx.run -- and starting one is a verb like every other thing a policy does."
+      "description": "Begin one governance process and return its handle."
     },
     {
       "name": "ctx.store.append",
       "signature": "ctx.store.append(key, value, field=None, limit=None)",
-      "description": "Add one entry to a list, under the same lock as the read. `field` appends to the list at one field of a dict-valued key, which is the \"history per member\" shape; `limit` keeps only the most recent entries, because a per-member history that is never trimmed is an unbounded row in the database."
+      "description": "Add one entry to a list, under the same lock as the read."
     },
     {
       "name": "ctx.store.get",
       "signature": "ctx.store.get(key, default=None)",
-      "description": ""
+      "description": "Read one key. Returns a copy, so changing it changes nothing stored."
     },
     {
       "name": "ctx.store.increment",
@@ -213,7 +210,7 @@
     {
       "name": "ctx.store.keys",
       "signature": "ctx.store.keys()",
-      "description": ""
+      "description": "Every key in this scope. There is no way to reach another owner's."
     },
     {
       "name": "ctx.store.namespace",
@@ -223,22 +220,22 @@
     {
       "name": "ctx.store.remove",
       "signature": "ctx.store.remove(key)",
-      "description": ""
+      "description": "Delete one key. Deleting what is not there is not an error."
     },
     {
       "name": "ctx.store.set",
       "signature": "ctx.store.set(key, value)",
-      "description": ""
+      "description": "Store one JSON value under `key`, replacing whatever was there."
     },
     {
       "name": "ctx.store.setdefault",
       "signature": "ctx.store.setdefault(key, default=None)",
-      "description": ""
+      "description": "Read `key`, or store and return `default` if it is not set yet."
     },
     {
       "name": "ctx.store.update",
       "signature": "ctx.store.update(key, field, value)",
-      "description": "Set one field of a dict-valued key, reading and writing under one lock. Without this, a policy that keeps \"a record per member\" in one entry has to read the dict, change it and write it back, and two reports arriving together lose one of the two writes. The alternative shape -- one state key per member -- avoids the race but spreads one concept over as many keys as the community has members."
+      "description": "Set one field of a dict-valued key, reading and writing under one lock."
     }
   ],
   "event_attributes": [
@@ -315,14 +312,16 @@
       "type": "vote.changed",
       "data_fields": [
         "vote_id",
-        "run_id"
+        "run_id",
+        "scope"
       ]
     },
     {
       "type": "vote.closed",
       "data_fields": [
         "vote_id",
-        "run_id"
+        "run_id",
+        "scope"
       ]
     }
   ],

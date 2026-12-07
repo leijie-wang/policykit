@@ -28,6 +28,12 @@ EXAMPLES = ROOT / "policy_examples/live"
 SCENARIOS = EXAMPLES / "scenarios"
 
 
+# The sandbox's one channel. Supplied as configuration, exactly as the live
+# installer supplies the real channel id, so no example has to be rewritten
+# between rehearsal and deployment.
+CHANNEL = "C1"
+
+
 def groups(scenarios):
     """Scenarios sharing one configuration, since a policy is installed once.
 
@@ -37,7 +43,7 @@ def groups(scenarios):
     """
     ordered = {}
     for scenario in scenarios:
-        configuration = scenario.pop("configuration", {})
+        configuration = {"channel": CHANNEL, **scenario.pop("configuration", {})}
         ordered.setdefault(json.dumps(configuration, sort_keys=True), []).append(
             scenario
         )
@@ -66,8 +72,7 @@ def main(names):
         if not scenario_path.exists():
             print(f"  --   {name}: no scenario file")
             continue
-        # The live scripts carry a channel placeholder that install fills in.
-        script = (EXAMPLES / f"{name}.py").read_text().replace("__CHANNEL__", "C1")
+        script = (EXAMPLES / f"{name}.py").read_text()
         for configuration, scenarios in groups(json.loads(scenario_path.read_text())):
             result = rehearse(script, scenarios, configuration=configuration)
             if result.get("error"):

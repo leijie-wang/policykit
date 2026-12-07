@@ -43,7 +43,7 @@ the shared contract or offer their own features; a universal voting interface is
 not imposed on every platform.
 
 Policy state is intentionally curated by the script. There is no past-run search
-API. `ctx.runs.get(id)` only reopens an owned unfinished run. Policy details expose
+API. `ctx.get_run(run_id=)` only reopens an owned unfinished run. Policy details expose
 code/configuration/grants, not private stored state. Raw ORM objects, clients and
 credentials are absent from script context. Trusted backend extensions can add
 reviewed Django models; scripts cannot change the schema.
@@ -54,9 +54,12 @@ reviewed Django models; scripts cannot change the schema.
   qualified operation names (or `platform.*` / `constitution.*`) to an installed
   policy with `governance.decide`. Unassigned requests stay pending with an error.
   Observers cannot approve, reject, or implicitly delete platform content.
-- **Old runs finish on their original revision.** Publishing replaces policy
-  listeners and cancels policy-wide timers, but keeps existing run subscriptions
-  and timers pinned. Current grants can revoke permissions from old runs.
+- **Publishing ends everything in flight.** Installing a revision cancels this
+  policy's active runs, closes their open votes, and retires every listener and
+  pending timer it had, run-scoped ones included. Letting live runs finish on
+  the code they started with is defensible, but it leaves two versions of one
+  policy answering the same channel, and a reader cannot tell which one
+  answered them. Current grants can still revoke permissions from an old run.
 - **Conservative migration.** Old proposals remain historical. Existing installs
   become inactive drafts and pending callbacks are cancelled; migrations never
   rerun setup, infer run boundaries, or execute platform actions.

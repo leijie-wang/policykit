@@ -1,4 +1,4 @@
-"""8. A scored ballot. Proves: ballot="score" -- one value per option per
+"""8. A scored ballot. Proves: ballot_format="score_each" -- one value per option per
 voter, which is the one shape single choice cannot express, and the reason
 the retired engine had a separate SelectVote.
 
@@ -26,7 +26,7 @@ def setup(ctx):
         event_type="slack.message",
         handler=start,
         where={
-            "data.channel_id": "__CHANNEL__",
+            "data.channel_id": ctx.config["channel"],
             "data.text": {"iprefix": "pk budget"},
             # One condition instead of two: not a bot (so this policy never
             # answers its own output) and not a system event.
@@ -48,9 +48,9 @@ def start(event, ctx):
         target=event.data["channel_id"],
         title=f"Rate each item. Rating closes in {seconds}s.",
         options=items,
-        # The whole point of this example. With ballot="one" a voter could
+        # The whole point of this example. With "choose_one" a voter could
         # name a single favourite; here they say something about every item.
-        ballot="score",
+        ballot_format="score_each",
         scale=int(ctx.config.get("scale", 5)),
         eligible_voters=None,
     )

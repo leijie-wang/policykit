@@ -24,7 +24,7 @@ def setup(ctx):
         event_type="slack.message",
         handler=start,
         where={
-            "data.channel_id": "__CHANNEL__",
+            "data.channel_id": ctx.config["channel"],
             "data.text": {"iprefix": "pk election"},
             # One condition instead of two: not a bot (so this policy never
             # answers its own output) and not a system event.
@@ -75,7 +75,7 @@ def open_round(ctx, run, number, options):
         target=run.state.get(key="channel"),
         title=f"Round {number}: {', '.join(options)}",
         options=options,
-        ballot="one",
+        ballot_format="choose_one",
         eligible_voters=None,
     )
     run.state.set(key="round", value=number)

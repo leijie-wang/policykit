@@ -34,16 +34,16 @@ class RunHandle:
         target,
         title,
         options=None,
-        ballot="one",
+        ballot_format="choose_one",
         scale=5,
         eligible_voters=None,
     ):
-        """Open a vote belonging to this run."""
+        """Open a vote belonging to this run. Same arguments as ctx.open_vote."""
         return self._context().open_vote(
             target=target,
             title=title,
             options=options,
-            ballot=ballot,
+            ballot_format=ballot_format,
             scale=scale,
             eligible_voters=eligible_voters,
         )
@@ -68,8 +68,17 @@ class RunHandle:
         return self._context().on(event_type, handler, where)
 
     def schedule(self, delay_seconds, handler):
-        """Schedule a callback bound to this run and its pinned revision."""
+        """Wait, then call handler(event, ctx) on this run and its pinned revision."""
         return self._context().schedule(delay_seconds, handler)
+
+    def cancel_timer(self, timer_id):
+        """Drop one pending timer of this run.
+
+        Here as well as on ctx because a timer can only be cancelled from the
+        scope that owns it: run.schedule() belongs to the run, so cancelling
+        it from a policy-scope ctx matched nothing and failed silently.
+        """
+        return self._context().cancel_timer(timer_id)
 
     @transaction.atomic
     def _transition(self, status):
@@ -99,9 +108,11 @@ class RunHandle:
         self._transition(PolicyRun.COMPLETED)
 
     def cancel(self):
+        """End the process without an outcome, cancelling its timers and votes."""
         self._transition(PolicyRun.CANCELLED)
 
     def pause(self):
+        """Stop hearing events and firing timers, keeping both for resume()."""
         self._transition(PolicyRun.PAUSED)
 
     def resume(self):
@@ -109,44 +120,14 @@ class RunHandle:
         self._transition(PolicyRun.ACTIVE)
 
 
-class RunAccess:
-    def __init__(self, ctx):
-        self._ctx = ctx
-
-    def start(self, label="", state=None):
-        """Explicitly create a workflow; ignored events need not create a run."""
-        self._ctx._require("runs.manage")
-        if self._ctx._installing:
-            raise ValueError("setup registers listeners; runs start in handlers")
-        if not isinstance(label, str) or len(label) > 200:
-            raise ValueError("Run labels must be at most 200 characters")
-        row = PolicyRun.objects.create(
-            policy=self._ctx._policy,
-            revision=self._ctx._revision,
-            trigger_event=self._ctx._event,
-            request=self._ctx._request,
-            label=label,
-        )
-        handle = RunHandle(self._ctx, row)
-        for key, value in (state or {}).items():
-            handle.state.set(key, value)
-        return handle
-
-    def get(self, run_id):
-        """Reopen an owned active/paused run by an explicitly stored ID. No history search."""
-        self._ctx._require("runs.manage")
-        try:
-            row = PolicyRun.objects.get(
-                pk=run_id,
-                policy=self._ctx._policy,
-                status__in=["active", "paused", "error"],
-            )
-        except (PolicyRun.DoesNotExist, ValueError):
-            raise ValueError("No accessible active run with that ID") from None
-        return RunHandle(self._ctx, row)
-
-
 class RequestHandle:
+    """What a policy can read about the request it is deciding.
+
+    Deciding it is ctx.approve()/ctx.reject(), not a method here: things a
+    policy DOES are flat verbs on ctx, and things it reads are namespaces.
+    Having both spellings meant two ways to write the same policy.
+    """
+
     def __init__(self, ctx):
         self._ctx = ctx
 
@@ -159,15 +140,7 @@ class RequestHandle:
         self._ctx._request.refresh_from_db(fields=["status"])
         return self._ctx._request.status
 
-    def approve(self):
-        from policyengine.operations import decide_request
 
-        return decide_request(self._ctx, True)
-
-    def reject(self):
-        from policyengine.operations import decide_request
-
-        return decide_request(self._ctx, False)
 
 
 class PolicyRuntimeContext:
@@ -179,7 +152,6 @@ class PolicyRuntimeContext:
         run=None,
         event=None,
         request=None,
-        evaluation_context=None,
         now=None,
         installing=False,
     ):
@@ -197,7 +169,6 @@ class PolicyRuntimeContext:
         )
         self._now = now
         self._installing = installing
-        self._evaluation_context = evaluation_context
         self.registered_handlers = {}
         self.scheduled_rows = []
 
@@ -268,12 +239,43 @@ class PolicyRuntimeContext:
         different kinds of object one letter apart, which is a trap. Now
         there is exactly one noun called run -- ctx.run -- and starting one
         is a verb like every other thing a policy does.
+
+        Starting one is explicit because most occurrences a policy hears about
+        should not become a governance process at all.
         """
-        return RunAccess(self).start(label=label, state=state)
+        self._require("runs.manage")
+        if self._installing:
+            raise ValueError("setup registers listeners; runs start in handlers")
+        if not isinstance(label, str) or len(label) > 200:
+            raise ValueError("Run labels must be at most 200 characters")
+        row = PolicyRun.objects.create(
+            policy=self._policy,
+            revision=self._revision,
+            trigger_event=self._event,
+            request=self._request,
+            label=label,
+        )
+        run = RunHandle(self, row)
+        for key, value in (state or {}).items():
+            run.state.set(key, value)
+        return run
 
     def get_run(self, run_id):
-        """Reopen an owned active/paused run by an ID the policy stored itself."""
-        return RunAccess(self).get(run_id)
+        """Reopen an owned, unfinished run by an ID the policy stored itself.
+
+        There is deliberately no search over past runs: a policy that can
+        enumerate its own history can act on all of it by accident.
+        """
+        self._require("runs.manage")
+        try:
+            row = PolicyRun.objects.get(
+                pk=run_id,
+                policy=self._policy,
+                status__in=["active", "paused", "error"],
+            )
+        except (PolicyRun.DoesNotExist, ValueError):
+            raise ValueError("No accessible active run with that ID") from None
+        return RunHandle(self, row)
 
     @property
     def request(self):
@@ -288,11 +290,16 @@ class PolicyRuntimeContext:
         target,
         title,
         options=None,
-        ballot="one",
+        ballot_format="choose_one",
         scale=5,
         eligible_voters=None,
     ):
-        """Open a vote. ballot="one" is a single choice, "score" a 1..scale rating.
+        """Open a vote. "choose_one" asks each voter to pick one option;
+        "score_each" asks them for a number from 1 to `scale` for every option.
+
+        Each format is named for the instruction the voter gets, which is the
+        only thing that differs between them. eligible_voters=None means every
+        member of the community may vote.
 
         A flat verb, like post_message and create_channel, because this DOES
         something. The old ctx.votes read like a collection of every vote the
@@ -304,7 +311,7 @@ class PolicyRuntimeContext:
             target=target,
             title=title,
             options=options,
-            ballot=ballot,
+            ballot_format=ballot_format,
             scale=scale,
             eligible_voters=eligible_voters,
         )
@@ -316,20 +323,26 @@ class PolicyRuntimeContext:
         return Voting(self).get(vote_id)
 
     def now(self):
+        """The engine's clock, so a policy, its timers and a rehearsal agree."""
         return self._now() if callable(self._now) else self._now or timezone.now()
 
     def get_channels(self):
+        """Every channel this installation can see, each with .id and .name."""
         self._require("platform.read")
         return self._platform.get_channels()
 
     def get_channel(self, channel_id):
+        """One channel by id, or None if this installation cannot see it."""
         return next((c for c in self.get_channels() if c.id == channel_id), None)
 
     def get_user(self, user_id):
+        """One platform user as the integration reports them."""
         self._require("platform.read")
         return self._platform.get_user(user_id)
 
     def get_members(self):
+        """Community members, each with .id, .name and .roles -- how a policy
+        finds who holds a role, e.g. who moderates."""
         self._require("platform.read")
         from policyengine.models import CommunityUser
 
@@ -345,6 +358,7 @@ class PolicyRuntimeContext:
         ]
 
     def get_message_reactions(self, channel_id, timestamp):
+        """Reactions on one message: a lightweight vote nobody has to click twice."""
         self._require("platform.read")
         return json_copy(self._platform.get_message_reactions(channel_id, timestamp))
 
@@ -412,13 +426,18 @@ class PolicyRuntimeContext:
         return subscription
 
     def off(self, subscription_id):
+        """Stop a listener this policy registered, by the id ctx.on() returned."""
         self._require("events.listen")
         EventSubscription.objects.filter(
             pk=subscription_id, policy=self._policy, run=self._run
         ).update(active=False)
 
     def schedule(self, delay_seconds, handler):
-        """One durable callback, called with (event, ctx) like every handler.
+        """Wait, then call `handler(event, ctx)`. Returns the timer's id.
+
+        Usually the id is ignored: ending the run cancels the timers it still
+        has pending, which is why no example tracks one. Keep it only to drop
+        a single timer early with ctx.cancel_timer().
 
         There are deliberately no saved arguments. They used to exist, and
         they gave callbacks a different signature from event handlers for the
@@ -450,12 +469,22 @@ class PolicyRuntimeContext:
         return str(row.pk)
 
     def cancel_timer(self, timer_id):
+        """Drop one pending timer by the id ctx.schedule() returned.
+
+        For "stop waiting entirely", end the run instead: run.complete() and
+        run.cancel() cancel every timer the run still has pending.
+        """
         self._require("schedule")
         ScheduledCallback.objects.filter(
             pk=timer_id, policy=self._policy, run=self._run, fired_at__isnull=True
         ).update(cancelled_at=self.now())
 
     def log(self, message, level="info"):
+        """Record something only the policy knows -- "no quorum yet, waiting".
+
+        Not needed to see that a policy failed: the engine records every
+        attempt by itself, with the traceback through the script's own lines.
+        """
         from django_db_logger.models import EvaluationLog
         import logging
 
@@ -471,17 +500,18 @@ class PolicyRuntimeContext:
         )
 
     def approve(self):
-        """Compatibility spelling for ctx.request.approve(); only valid for a governed request."""
-        if not self.request:
-            raise ValueError(
-                "This event is an observation, not a request this policy may approve"
-            )
-        return self.request.approve()
+        """Allow the request this delivery is deciding. Read it via ctx.request."""
+        return self._decide(True)
 
     def reject(self):
-        """Reject an explicit request. Never deletes an observed platform message."""
+        """Refuse the request. Never deletes an observed platform message."""
+        return self._decide(False)
+
+    def _decide(self, approved):
         if not self.request:
             raise ValueError(
-                "This event is an observation, not a request this policy may reject"
+                "This event is an observation, not a request this policy may decide"
             )
-        return self.request.reject()
+        from policyengine.operations import decide_request
+
+        return decide_request(self, approved)

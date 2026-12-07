@@ -171,8 +171,9 @@ def _require_top_level_function(func, where):
         raise PolicyScriptError(
             f"{where} got '{name}', which is a closure (it captures {captured}). Only a "
             f"function NAME is stored, so captured values would be lost by the time it runs. "
-            f"Define '{name}' at the top level and pass the captured values as arguments: "
-            f"{where}(delay, {name}, {captured})."
+            f"Define '{name}' at the top level, and put what it needs in run state: "
+            f"ctx.run.state.set(key=..., value=...) before, ctx.run.state.get(key=...) "
+            f"inside. State survives a restart; a captured variable does not."
         )
     qualname = getattr(func, "__qualname__", name)
     if qualname != name:
@@ -300,11 +301,6 @@ from policyengine.state import StateStore as PolicyStore
 from policyengine.runtime_context import PolicyRuntimeContext
 
 
-def _slack_adapter_class():
-    # Legacy import seam; implementation selection belongs to the integration registry.
-    return adapter_class()
-
-
 def __getattr__(name):
     if name == "SlackPlatformAdapter":
         return adapter_class()
@@ -315,15 +311,13 @@ def __getattr__(name):
 # Events
 # --------------------------------------------------------------------------
 
-# ActionType codename <-> the event name generated scripts use. Not an invented
-# convention: "member_joined_channel" appears verbatim in real generated
-# scripts, and matched how the retired staged mapper named that Slack event;
-# "message_posted" matches the sandbox's docs.
-# action attribute -> event.data key, for whichever of these an action has.
+# Which attribute of a legacy action becomes which event.data key, for
+# whichever of them that action has.
 _EVENT_DATA_ATTRS = (("text", "text"), ("channel", "channel_id"))
 
-# Top-level attributes of the event object a handler receives. Channel, text,
-# etc. are NOT here -- they live in event.data.
+# The whole event object a handler receives. Everything a platform sent lives
+# under event.data; everything here is the engine's own, and is the same set a
+# `where` filter can name without the data. prefix.
 EVENT_ATTRIBUTES = (
     "id",
     "type",
@@ -392,12 +386,20 @@ def event_type_to_action_type_codename(event_type):
 
 
 def _describe_methods(cls, prefix):
+    """Signature and summary for each public method, for the runtime manifest.
+
+    The summary is the docstring's FIRST paragraph only. The paragraphs after
+    it explain why the engine is shaped this way, which is written for whoever
+    maintains it; repeating it in the manifest turns an API reference into a
+    design diary and spends the reader's attention on names that no longer
+    exist.
+    """
     methods = []
     for name, fn in inspect.getmembers(cls, inspect.isfunction):
         if name.startswith("_"):
             continue
         params = list(inspect.signature(fn).parameters.values())[1:]
-        doc = inspect.getdoc(fn) or ""
+        doc = (inspect.getdoc(fn) or "").split("\n\n")[0]
         methods.append(
             {
                 "name": f"{prefix}{name}",
@@ -462,8 +464,8 @@ def build_manifest(adapter_cls=None):
             fields += ["timestamp", "message_id"]
         events.append({"type": event_type, "data_fields": fields})
 
-    from policyengine.runtime_context import RunHandle, RequestHandle
-    from policyengine.features.voting import Voting, VoteHandle
+    from policyengine.runtime_context import RunHandle
+    from policyengine.features.voting import VoteHandle
 
     return {
         "runtime": "policykit-script-v2",
@@ -474,8 +476,8 @@ def build_manifest(adapter_cls=None):
         },
         "run_methods": _describe_methods(RunHandle, "run."),
         "vote_methods": _describe_methods(VoteHandle, "vote."),
-        "request_methods": _describe_methods(RequestHandle, "ctx.request."),
         "run_properties": ["id", "status", "state"],
+        "request_properties": ["id", "status"],
         "conventions": (
             "One shape for everything. Every handler takes exactly (event, ctx), "
             "including timer callbacks, whose event is the occurrence they were "
@@ -483,12 +485,20 @@ def build_manifest(adapter_cls=None):
             "`handler` argument. Listener calls are (event_type, handler, where) in "
             "that order: ctx.on, run.on, vote.on. Things the policy DOES are flat "
             "verbs on ctx -- post_message, create_channel, open_vote, get_vote, "
-            "schedule, on. Things it reads or holds are namespaces -- ctx.store, "
-            "ctx.config, ctx.run, ctx.runs, ctx.request. A key/value call takes "
-            "`key` first. Call everything with keyword arguments."
+            "start_run, get_run, schedule, approve, reject, on. Things it reads or "
+            "holds are namespaces -- ctx.store, ctx.config, ctx.run, ctx.request. "
+            "There is exactly one noun called run, ctx.run, and it is the run this "
+            "delivery belongs to. A key/value call takes `key` first. Call "
+            "everything with keyword arguments: argument order is not a promise, "
+            "names are."
         ),
         "vote_properties": ["id", "status"],
         "routing": (
+            "Every `where` field is a path on the event object the handler "
+            "receives: event.data['channel_id'] is 'data.channel_id', event.author "
+            "is 'author'. data.* is the platform's own payload for this event type "
+            "(see events below); the rest is the engine's. The prefix is what tells "
+            "a reader which is which. "
             "where filters on author/actor_id/mode/platform_id/data.<field>, one "
             "operator per field: a scalar for equality, {'in': [...]}, {'not': "
             "value or [values]}, {'prefix': text}, {'iprefix': text}, {'contains': "
@@ -518,8 +528,10 @@ def build_manifest(adapter_cls=None):
         "events": events
         + adapter_cls.event_specs()
         + [
-            {"type": "vote.changed", "data_fields": ["vote_id", "run_id"]},
-            {"type": "vote.closed", "data_fields": ["vote_id", "run_id"]},
+            # The voting feature builds this payload itself; nothing else puts
+            # a vote_id on an event. See features/voting.emit_vote_event.
+            {"type": "vote.changed", "data_fields": ["vote_id", "run_id", "scope"]},
+            {"type": "vote.closed", "data_fields": ["vote_id", "run_id", "scope"]},
         ],
         "actions": _describe_actions(adapter_cls),
     }
@@ -533,7 +545,7 @@ def build_deployment_context(community, platform=None):
     """
     The live facts about one community that a script generator needs.
     """
-    platform = platform or _slack_adapter_class()(community)
+    platform = platform or adapter_class()(community)
     return {
         "platform": platform.platform,
         "community_name": community.community_name,
@@ -685,9 +697,7 @@ def _install_script_policy(policy, platform=None, force=False):
         return policy.handler_registry
 
 
-def dispatch_event(
-    policy, event, platform=None, evaluation_context=None
-):
+def dispatch_event(policy, event, platform=None):
     from policyengine.engine import record_event, deliver_event
     from policyengine.models import PolicyEvent
 

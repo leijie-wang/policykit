@@ -16,7 +16,7 @@ def setup(ctx):
         event_type="slack.message",
         handler=start,
         where={
-            "data.channel_id": "__CHANNEL__",
+            "data.channel_id": ctx.config["channel"],
             "data.text": {"iprefix": "pk vote"},
             # One condition instead of two: not a bot (so this policy never
             # answers its own output) and not a system event.
@@ -34,9 +34,9 @@ def start(event, ctx):
         target=event.data["channel_id"],
         title="Adopt the proposal?",
         options=["yes", "no"],
-        # Stated rather than defaulted: this is the single-choice ballot. The
-        # other shape is ballot="score" -- see 08_scored_budget.
-        ballot="one",
+        # Stated rather than defaulted: each voter picks one option. The
+        # other format is ballot_format="score_each" -- see 08_scored_budget.
+        ballot_format="choose_one",
         eligible_voters=None,  # None means every workspace member may vote
     )
     vote.on(event_type="vote.changed", handler=changed)

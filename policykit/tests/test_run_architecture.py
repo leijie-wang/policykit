@@ -197,6 +197,31 @@ def finish(event, ctx):
             fire_due_scheduled_callbacks(platform=self.adapter)["fired"], 0
         )
 
+    def test_one_timer_can_be_dropped_without_ending_the_run(self):
+        """The only reason ctx.schedule returns an id.
+
+        Ending the run cancels every pending timer, which is what the examples
+        rely on. This is the other case: the reminder is no longer wanted but
+        the deadline still stands. Cancelling happens on the same object that
+        scheduled -- a run timer cannot be dropped through a policy-scope ctx.
+        """
+        p = self.install(
+            'def setup(ctx): pass\n'
+            'def remind(event, ctx):\n    ctx.run.state.increment("reminders")\n'
+            'def decide(event, ctx):\n    ctx.run.state.increment("decisions")'
+        )
+        ctx = PolicyRuntimeContext(p, platform=self.adapter)
+        run = ctx.start_run()
+        reminder = run.schedule(0, "remind")
+        run.schedule(0, "decide")
+        run.cancel_timer(reminder)
+        self.assertEqual(
+            fire_due_scheduled_callbacks(platform=self.adapter)["fired"], 1
+        )
+        self.assertIsNone(run.state.get("reminders"))
+        self.assertEqual(run.state.get("decisions"), 1)
+        self.assertEqual(run.status, "active")
+
     def test_bad_handler_does_not_stop_other_policies(self):
         p = self.install(
             'def setup(ctx):\n    ctx.on("slack.message", fail)\ndef fail(event, ctx):\n    raise ValueError("broken")'

@@ -30,7 +30,7 @@ def setup(ctx):
         event_type="slack.message",
         handler=open_case,
         where={
-            "data.channel_id": "__CHANNEL__",
+            "data.channel_id": ctx.config["channel"],
             "data.text": {"iprefix": "report:"},
             # One condition instead of two: not a bot (so this policy never
             # answers its own output) and not a system event.

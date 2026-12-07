@@ -45,7 +45,7 @@ class SlackVotingProvider(VotingProvider):
                     "elements": [{"type": "plain_text", "text": "Voting closed"}],
                 }
             )
-        elif vote.ballot == Vote.SCORE:
+        elif vote.ballot_format == Vote.SCORE_EACH:
             blocks += self._score_blocks(vote)
         else:
             # Slack allows 25 elements per action block; the contract permits at most 20.
@@ -135,7 +135,7 @@ def ballot_value(vote, raw):
     decoded here, so the platform-independent feature never has to know how
     this platform packs two values into one.
     """
-    if vote.ballot != Vote.SCORE or not isinstance(raw, str) or ":" not in raw:
+    if vote.ballot_format != Vote.SCORE_EACH or not isinstance(raw, str) or ":" not in raw:
         return raw
     index, _, score = raw.partition(":")
     if not index.isdigit() or not score.isdigit():

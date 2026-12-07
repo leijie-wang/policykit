@@ -11,7 +11,7 @@ from integrations.slack.voting import PREFIX, SlackVotingProvider, handle_intera
 from policyengine.engine import deliver_event, record_event
 from policyengine.features.models import Vote
 from policyengine.models import Policy
-from policyengine.runtime_context import PolicyRuntimeContext
+from policyengine.runtime_context import PolicyRuntimeContext, RunHandle
 from policyengine.runtime_models import PolicyRun
 from policyengine.script_runtime import install_script_policy
 from policyengine.state import StateStore
@@ -76,6 +76,55 @@ class RuntimeBoundaryTests(TestCase):
             result = fire_due_scheduled_callbacks()
         self.assertEqual(result, {"fired": 1, "failed": 0})
         self.assertEqual(transport.call_args.args[0].pk, self.slack.pk)
+
+
+class OneShapeTests(SimpleTestCase):
+    """The conventions a reader is promised, checked instead of hoped for."""
+
+    def test_delegating_signatures_do_not_drift(self):
+        """run.open_vote, ctx.open_vote and the feature agree, parameter for parameter.
+
+        Three copies of one signature is how `ballot` ended up as a fourth
+        positional parameter in one of them and a default in the others, which
+        silently rebound every positional call. A test is cheaper than the
+        indirection that would prevent it.
+        """
+        import inspect
+        from policyengine.features.voting import Voting
+
+        def shape(func):
+            return [
+                (p.name, p.default)
+                for p in list(inspect.signature(func).parameters.values())[1:]
+            ]
+
+        self.assertEqual(shape(PolicyRuntimeContext.open_vote), shape(Voting.open))
+        self.assertEqual(shape(RunHandle.open_vote), shape(Voting.open))
+
+    def test_every_handler_argument_is_named_handler(self):
+        """One word for "the function you will call", everywhere it is taken."""
+        import inspect
+
+        from policyengine.features.voting import VoteHandle
+
+        taking_a_function = [
+            PolicyRuntimeContext.on,
+            PolicyRuntimeContext.schedule,
+            RunHandle.on,
+            RunHandle.schedule,
+            VoteHandle.on,
+        ]
+        for func in taking_a_function:
+            names = list(inspect.signature(func).parameters)
+            self.assertIn("handler", names, f"{func.__qualname__} takes {names}")
+
+    def test_there_is_one_way_to_decide_a_request(self):
+        """ctx.approve()/ctx.reject() act; ctx.request only reports."""
+        from policyengine.runtime_context import RequestHandle
+
+        self.assertFalse(hasattr(RequestHandle, "approve"))
+        self.assertFalse(hasattr(RequestHandle, "reject"))
+        self.assertTrue(callable(PolicyRuntimeContext.approve))
 
 
 class RehearsalBoundaryTests(SimpleTestCase):

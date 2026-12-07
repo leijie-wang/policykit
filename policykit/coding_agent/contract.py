@@ -39,7 +39,7 @@ message_block: {channel_id?, type:'heading'/'text'/'fields'/'divider'/'note', co
 Run and vote indexes are zero-based creation order. reaction_added/reaction_removed
 update reaction fixtures AND dispatch their corresponding Slack event.
 A vote_cast fixture uses {vote:0,value:'yes'} and actor_id to click the corresponding
-real Slack provider button in the simulation; for a ballot="score" vote add
+real Slack provider button in the simulation; for a ballot_format="score_each" vote add
 {vote:0,value:'parks',score:4} to press that option's score button. It is a test
 fixture, not a script event.
 Bot message timestamps are 'bot-1', 'bot-2', etc. Store the return value of

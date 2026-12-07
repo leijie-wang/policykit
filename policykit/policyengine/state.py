@@ -38,11 +38,13 @@ class StateStore:
         return key
 
     def get(self, key, default=None):
+        """Read one key. Returns a copy, so changing it changes nothing stored."""
         row = self._rows("read").filter(key=self._key(key)).first()
         return json_copy(row.value) if row else default
 
     @transaction.atomic
     def set(self, key, value):
+        """Store one JSON value under `key`, replacing whatever was there."""
         rows = self._rows("write")
         Policy.objects.select_for_update().get(pk=self._policy_id)
         rows.update_or_create(
@@ -89,6 +91,10 @@ class StateStore:
         is the "history per member" shape; `limit` keeps only the most recent
         entries, because a per-member history that is never trimmed is an
         unbounded row in the database.
+
+        Returns how many entries are now STORED, which is not the same as how
+        many were ever appended once `limit` is in play. The stored number is
+        the one a policy can act on.
         """
         Policy.objects.select_for_update().get(pk=self._policy_id)
         if limit is not None and (type(limit) is not int or limit < 1):
@@ -98,8 +104,9 @@ class StateStore:
             if not isinstance(entries, list):
                 raise ValueError(f"State key '{key}' does not hold a list")
             entries.append(json_copy(value))
-            self.set(key, entries[-limit:] if limit else entries)
-            return len(entries)
+            kept = entries[-limit:] if limit else entries
+            self.set(key, kept)
+            return len(kept)
         current = self.get(key, {})
         if not isinstance(current, dict):
             raise ValueError(f"State key '{key}' does not hold an object")
@@ -109,10 +116,11 @@ class StateStore:
         entries.append(json_copy(value))
         current[field] = entries[-limit:] if limit else entries
         self.set(key, current)
-        return len(entries)
+        return len(current[field])
 
     @transaction.atomic
     def setdefault(self, key, default=None):
+        """Read `key`, or store and return `default` if it is not set yet."""
         Policy.objects.select_for_update().get(pk=self._policy_id)
         if key in self:
             return self.get(key)
@@ -120,6 +128,7 @@ class StateStore:
 
     @transaction.atomic
     def remove(self, key):
+        """Delete one key. Deleting what is not there is not an error."""
         Policy.objects.select_for_update().get(pk=self._policy_id)
         self._rows("write").filter(key=self._key(key)).delete()
 
@@ -132,6 +141,7 @@ class StateStore:
         return child
 
     def keys(self):
+        """Every key in this scope. There is no way to reach another owner's."""
         return list(self._rows("read").values_list("key", flat=True))
 
     def __getitem__(self, key):

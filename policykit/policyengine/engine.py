@@ -4,6 +4,8 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from policyengine import events, diagnostics
+from policyengine.runtime_context import PolicyRuntimeContext
+from policyengine.script_runtime import execute_policy_script
 from policyengine.models import (
     Policy,
     PolicyEvent,
@@ -89,15 +91,21 @@ def receive_event(
 
 
 def deliver_event(event, adapter=None, policy=None, raise_errors=False):
-    from policyengine.script_runtime import execute_policy_script
-    from policyengine.runtime_context import PolicyRuntimeContext
+    """Route one occurrence: decide who hears it, then hand each of them a turn.
 
-    names = []
+    Two jobs, deliberately separated. This function answers "which
+    subscriptions does this occurrence reach", which is pure filtering and
+    touches no script. _deliver_to answers "what happens when one of them
+    runs", which is locks, transactions and other people's code. Reading the
+    routing rules used to mean reading six levels of indentation of both.
+    """
+    record_misses = getattr(settings, "POLICYKIT_RECORD_NEAR_MISSES", True)
+    handlers = []
     # A subscription the index pruned for one wrong equality never reaches the
     # loop below, so ask for those separately. This is the "why did nothing
     # happen" case, and it is the only reason the engine looks at rejected
     # subscriptions at all.
-    if getattr(settings, "POLICYKIT_RECORD_NEAR_MISSES", True):
+    if record_misses:
         for subscription in events.near_misses(event, policy=policy):
             diagnostics.record_near_miss(
                 subscription, event, events.failures(event, subscription.conditions)
@@ -109,111 +117,123 @@ def deliver_event(event, adapter=None, policy=None, raise_errors=False):
             # Not an error -- most subscriptions are meant to ignore most
             # events. Recorded only when it was one condition away, which is
             # the authoring mistake that otherwise looks like silence.
-            if getattr(settings, "POLICYKIT_RECORD_NEAR_MISSES", True):
+            if record_misses:
                 diagnostics.record_near_miss(subscription, event, unmet)
             continue
-        scope = event.data.get("scope", "platform")
-        # Governance scope restricts requested operations. A constitutional run
-        # can still listen to ordinary Slack replies, buttons, or feature events.
-        if event.mode == "requested" and subscription.policy.kind != scope:
+        if not _may_decide(event, subscription):
             continue
-        delivery = None
-        try:
-            with transaction.atomic():
-                owner = Policy.objects.select_for_update().get(
-                    pk=subscription.policy_id
-                )
-                subscription.refresh_from_db()
-                if not owner.is_active or not subscription.active:
-                    continue
-                if subscription.run_id:
-                    subscription.run.refresh_from_db()
-                    if subscription.run.status != PolicyRun.ACTIVE:
-                        continue
-                delivery, created = EventDelivery.objects.get_or_create(
-                    event=event, subscription=subscription
-                )
-                if not created:
-                    continue
-                request = subscription.run.request if subscription.run_id else None
-                if event.mode == "requested" and event.action_id:
-                    from policyengine.models import ActionRequest
+        delivery = _deliver_to(subscription, event, adapter)
+        if delivery is None:
+            continue
+        handlers.append(subscription.handler)
+        if delivery.status == "error":
+            logger.error("Policy delivery %s: %s", delivery.pk, delivery.error)
+            # Raised after the delivery row and the diagnostic have committed,
+            # so the caller's failure never costs the record of why.
+            if raise_errors:
+                raise PolicyEngineError(delivery.error)
+    return handlers
 
-                    request = ActionRequest.objects.filter(
-                        action_id=event.action_id
-                    ).first()
-                ctx = PolicyRuntimeContext(
-                    owner,
-                    platform=adapter,
-                    revision=subscription.revision,
-                    run=subscription.run,
-                    event=event,
-                    request=request,
-                )
-                # Commit the claim even if script state rolls back on failure.
-                clock = diagnostics.timed()
-                try:
-                    with transaction.atomic(), clock:
-                        execute_policy_script(
-                            subscription.revision.script_code,
-                            subscription.handler,
-                            events.public_event(event),
-                            ctx,
-                        )
-                except Exception as exc:
-                    delivery.status = "error"
-                    delivery.error = diagnostics.describe(exc)
-                    # Written before anything else can go wrong, and outside
-                    # the rolled-back script transaction, so the reason for
-                    # the failure survives the failure.
-                    diagnostics.record(
-                        owner,
-                        PolicyDiagnostic.EVENT,
-                        status=PolicyDiagnostic.ERROR,
-                        handler=subscription.handler,
-                        revision=subscription.revision,
-                        run=subscription.run,
-                        event=event,
-                        exc=exc,
-                        script_code=subscription.revision.script_code,
-                        duration_ms=clock.ms,
-                        detail={"event_type": event.event_type, "mode": event.mode},
-                    )
-                    if subscription.run_id:
-                        PolicyRun.objects.filter(pk=subscription.run_id).update(
-                            status="error", error=delivery.error
-                        )
-                    ctx.log(delivery.error, "error")
-                    if (
-                        request
-                        and request.authority_id == owner.pk
-                        and request.status == "pending"
-                    ):
-                        request.error = delivery.error
-                        request.save(update_fields=["error"])
-                else:
-                    delivery.status = "completed"
-                    diagnostics.record(
-                        owner,
-                        PolicyDiagnostic.EVENT,
-                        status=PolicyDiagnostic.OK,
-                        handler=subscription.handler,
-                        revision=subscription.revision,
-                        run=subscription.run,
-                        event=event,
-                        duration_ms=clock.ms,
-                        detail={"event_type": event.event_type, "mode": event.mode},
-                    )
-                delivery.finished_at = timezone.now()
-                delivery.save(update_fields=["status", "error", "finished_at"])
-                names.append(subscription.handler)
-            if delivery.status == "error":
-                logger.error("Policy delivery %s: %s", delivery.pk, delivery.error)
-                if raise_errors:
-                    raise PolicyEngineError(delivery.error)
-        except PolicyEngineError:
-            raise
-    return names
+
+def _may_decide(event, subscription):
+    """Governance scope restricts requested operations, and nothing else.
+
+    A constitutional run can still listen to ordinary Slack replies, buttons
+    or feature events; what it may not do is decide a platform request.
+    """
+    if event.mode != "requested":
+        return True
+    return subscription.policy.kind == event.data.get("scope", "platform")
+
+
+@transaction.atomic
+def _deliver_to(subscription, event, adapter):
+    """Give one subscription its turn. Returns the delivery, or None if it got none.
+
+    The claim (one EventDelivery row per event per subscription) commits even
+    when the script fails, because "this handler already ran and raised" and
+    "this handler has not run yet" must never look the same.
+    """
+    owner = Policy.objects.select_for_update().get(pk=subscription.policy_id)
+    subscription.refresh_from_db()
+    if not owner.is_active or not subscription.active:
+        return None
+    if subscription.run_id:
+        subscription.run.refresh_from_db()
+        if subscription.run.status != PolicyRun.ACTIVE:
+            return None
+    delivery, created = EventDelivery.objects.get_or_create(
+        event=event, subscription=subscription
+    )
+    if not created:
+        return None
+
+    request = subscription.run.request if subscription.run_id else None
+    if event.mode == "requested" and event.action_id:
+        from policyengine.models import ActionRequest
+
+        request = ActionRequest.objects.filter(action_id=event.action_id).first()
+    ctx = PolicyRuntimeContext(
+        owner,
+        platform=adapter,
+        revision=subscription.revision,
+        run=subscription.run,
+        event=event,
+        request=request,
+    )
+    common = dict(
+        handler=subscription.handler,
+        revision=subscription.revision,
+        run=subscription.run,
+        event=event,
+        detail={"event_type": event.event_type, "mode": event.mode},
+    )
+    clock = diagnostics.timed()
+    try:
+        # Inner transaction: the script's own writes roll back on failure
+        # while the claim above survives.
+        with transaction.atomic(), clock:
+            execute_policy_script(
+                subscription.revision.script_code,
+                subscription.handler,
+                events.public_event(event),
+                ctx,
+            )
+    except Exception as exc:
+        delivery.status = "error"
+        delivery.error = diagnostics.describe(exc)
+        # Written before anything else can go wrong, and outside the
+        # rolled-back script transaction, so the reason for the failure
+        # survives the failure.
+        diagnostics.record(
+            owner,
+            PolicyDiagnostic.EVENT,
+            status=PolicyDiagnostic.ERROR,
+            exc=exc,
+            script_code=subscription.revision.script_code,
+            duration_ms=clock.ms,
+            **common,
+        )
+        if subscription.run_id:
+            PolicyRun.objects.filter(pk=subscription.run_id).update(
+                status="error", error=delivery.error
+            )
+        ctx.log(delivery.error, "error")
+        if request and request.authority_id == owner.pk and request.status == "pending":
+            request.error = delivery.error
+            request.save(update_fields=["error"])
+    else:
+        delivery.status = "completed"
+        diagnostics.record(
+            owner,
+            PolicyDiagnostic.EVENT,
+            status=PolicyDiagnostic.OK,
+            duration_ms=clock.ms,
+            **common,
+        )
+    delivery.finished_at = timezone.now()
+    delivery.save(update_fields=["status", "error", "finished_at"])
+    return delivery
 
 
 def evaluate_action(action):

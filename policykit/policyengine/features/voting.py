@@ -21,16 +21,16 @@ class VotingProvider:
 def tally(vote):
     """Raw numbers per option. No pass/fail, no majority, no winner.
 
-    For a "one" ballot this counts voters; for a "score" ballot it sums the
-    numbers they gave. Both return the same shape, so a policy that reads
-    results() does not have to care which kind of vote it opened -- but what
-    the numbers MEAN is the policy's business, and summing scores is not the
-    only sensible reading of them. vote.ballots() returns the raw ballots for
-    a policy that wants to compute its own.
+    For choose_one this counts voters; for score_each it sums the numbers they
+    gave. Both return the same shape, so a policy that reads results() does
+    not have to care which format it opened -- but what the numbers MEAN is
+    the policy's business, and summing scores is not the only sensible reading
+    of them. vote.ballots() returns the raw ballots for a policy that wants to
+    compute its own, which is what 08_scored_budget does.
     """
     totals = {option: 0 for option in vote.options}
     for ballot in vote.ballots.all():
-        if vote.ballot == Vote.SCORE:
+        if vote.ballot_format == Vote.SCORE_EACH:
             if not isinstance(ballot.value, dict):
                 continue
             for option, score in ballot.value.items():
@@ -55,6 +55,11 @@ class VoteHandle:
         return tally(self._vote)
 
     def ballots(self):
+        """Every ballot as [{"voter", "value"}], for a policy that counts its own.
+
+        results() sums; this is what to read for an average, a ranking, or any
+        rule the engine deliberately does not have an opinion about.
+        """
         self._ctx._require("voting")
         return json_copy(list(self._vote.ballots.values("voter", "value")))
 
@@ -70,6 +75,7 @@ class VoteHandle:
         return self._ctx.on(event_type, handler, where={"data.vote_id": self.id})
 
     def close(self):
+        """Stop accepting ballots, grey out the platform UI, and return the tally."""
         self._ctx._effect("voting")
         return close(self._ctx, self._vote)
 
@@ -83,22 +89,29 @@ class Voting:
         target,
         title,
         options=None,
-        ballot=Vote.ONE,
+        ballot_format=Vote.CHOOSE_ONE,
         scale=5,
         eligible_voters=None,
     ):
         """Open one vote. eligible_voters=None means every workspace member may vote.
 
-        ballot="one" asks for a single choice; ballot="score" asks each voter
-        for a number from 1 to `scale` for every option, which is how a
-        ranking or a rating is expressed.
+        ballot_format="choose_one" asks each voter to pick one option;
+        "score_each" asks them for a number from 1 to `scale` for every
+        option, which is how a rating or a ranking is expressed. The names are
+        the instruction the voter gets, because that is the only difference
+        between them.
         """
         self._ctx._effect("voting")
         options = options if options is not None else ["yes", "no"]
-        if ballot not in (Vote.ONE, Vote.SCORE):
-            raise ValueError('ballot is "one" (a single choice) or "score"')
-        if ballot == Vote.SCORE and (type(scale) is not int or not 2 <= scale <= 10):
-            raise ValueError("A scored vote needs a scale of 2-10")
+        if ballot_format not in (Vote.CHOOSE_ONE, Vote.SCORE_EACH):
+            raise ValueError(
+                'ballot_format is "choose_one" (pick one option) or '
+                '"score_each" (a number for every option)'
+            )
+        if ballot_format == Vote.SCORE_EACH and (
+            type(scale) is not int or not 2 <= scale <= 10
+        ):
+            raise ValueError("score_each needs a scale of 2-10")
         if (
             not isinstance(options, list)
             or not 2 <= len(options) <= 20
@@ -124,8 +137,8 @@ class Voting:
             provider=provider.name,
             title=title,
             options=options,
-            ballot=ballot,
-            scale=scale if ballot == Vote.SCORE else None,
+            ballot_format=ballot_format,
+            scale=scale if ballot_format == Vote.SCORE_EACH else None,
             eligible_voters=eligible_voters,
             platform=getattr(self._ctx._platform, "community_platform", None),
         )
@@ -170,21 +183,26 @@ def emit_vote_event(vote, event_type, *, actor_id="", source_id="", adapter=None
 
 @transaction.atomic
 def record_ballot(vote, voter, value):
-    """Called by trusted integration providers after verifying the platform binding."""
+    """Called by trusted integration providers after verifying the platform binding.
+
+    Returns True only when this call changed something, so a provider can tell
+    a real change from a repeated click. Every refusal below is silent on
+    purpose: these are the conditions a stale button in a channel hits, and a
+    closed vote should not answer back days later.
+    """
     Policy.objects.select_for_update().get(pk=vote.policy_id)
     vote = Vote.objects.select_for_update().get(pk=vote.pk)
-    if (
-        not voter
-        or "voting" not in vote.policy.capabilities
-        or vote.status != "open"
-        or not vote.policy.is_active
-        or vote.run_id
-        and vote.run.status != "active"
-    ):
+    if not voter:
+        return False
+    if "voting" not in vote.policy.capabilities or not vote.policy.is_active:
+        return False
+    if vote.status != "open":
+        return False
+    if vote.run_id and vote.run.status != "active":
         return False
     if vote.eligible_voters is not None and voter not in vote.eligible_voters:
         return False
-    if vote.ballot == Vote.SCORE:
+    if vote.ballot_format == Vote.SCORE_EACH:
         return _record_scores(vote, voter, value)
     if value not in vote.options:
         return False
@@ -249,11 +267,15 @@ def close(ctx, vote, emit=True):
 
 
 def close_run_votes(ctx, run):
+    """Close every open vote of an ending run, one failure at a time.
+
+    No vote.closed events: the run is over, so there is nothing left to
+    deliver them to. One vote that cannot be closed must not stop the others,
+    hence the per-vote try -- and it is a different failure from the display
+    failure close() handles, so it says so.
+    """
     for vote in Vote.objects.filter(run=run, status="open"):
-        # End local acceptance even if the external renderer is unavailable.
         try:
             close(ctx, vote, emit=False)
         except Exception as exc:
-            ctx.log(
-                f"Vote closed locally; platform display update failed: {exc}", "warning"
-            )
+            ctx.log(f"Could not close vote {vote.pk} with its run: {exc}", "warning")

@@ -56,7 +56,7 @@ class ScriptEngineTests(TestCase):
 
     def test_only_selected_authority_can_decide_and_execution_is_once(self):
         authority = self.install(
-            'def setup(ctx):\n    ctx.on("message_posted", decide, where={"mode": "requested"})\ndef decide(event, ctx):\n    ctx.request.approve()',
+            'def setup(ctx):\n    ctx.on("message_posted", decide, where={"mode": "requested"})\ndef decide(event, ctx):\n    ctx.approve()',
             authority=True,
         )
         observer = self.install(
@@ -88,7 +88,7 @@ def start(event, ctx):
     run = ctx.start_run("Decision")
     run.schedule(0, finish)
 def finish(event, ctx):
-    ctx.request.approve()
+    ctx.approve()
     ctx.run.state.set("outcome", "approved")
     ctx.run.complete()
 """,
@@ -113,7 +113,7 @@ def finish(event, ctx):
 
     def test_rejection_does_not_execute_or_revert_platform_content(self):
         self.install(
-            'def setup(ctx):\n    ctx.on("message_posted", decide, where={"mode": "requested"})\ndef decide(event, ctx):\n    ctx.request.reject()',
+            'def setup(ctx):\n    ctx.on("message_posted", decide, where={"mode": "requested"})\ndef decide(event, ctx):\n    ctx.reject()',
             authority=True,
         )
         with patch.object(SlackPostMessage, "execute") as execute, patch.object(
@@ -163,7 +163,7 @@ def finish(event, ctx):
         from constitution.models import PolicykitAddRole
 
         p = self.install(
-            'def setup(ctx):\n    ctx.on("*", decide, where={"mode": "requested"})\ndef decide(event, ctx):\n    ctx.store.set("requested_name", event.data["name"])\n    ctx.request.reject()',
+            'def setup(ctx):\n    ctx.on("*", decide, where={"mode": "requested"})\ndef decide(event, ctx):\n    ctx.store.set("requested_name", event.data["name"])\n    ctx.reject()',
             authority=True,
             kind="constitution",
         )

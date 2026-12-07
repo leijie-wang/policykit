@@ -9,40 +9,83 @@ contract is `policykit-script-v2`.
 
 ```python
 def setup(ctx):
-    ctx.on("slack.message", begin, where={"data.channel_id": "C_REPORTS"})
+    ctx.on(
+        event_type="slack.message",
+        handler=begin,
+        where={
+            "data.channel_id": ctx.config["channel"],
+            "data.text": {"iprefix": "report:"},
+            "author": "member",
+        },
+    )
+
 
 def begin(event, ctx):
-    if not event.data.get("text", "").startswith("report:"):
-        return
-    run = ctx.runs.start("Report review")
-    run.state.set("report", event.data["text"])
-    run.on("slack.message", reply,
-           where={"data.thread_id": event.data["message_id"]})
-    run.schedule(3600, remind)
-    ctx.store.increment("reports_received")
+    run = ctx.start_run(label="Report review")
+    run.state.set(key="report", value=event.data["text"])
+    run.on(
+        event_type="slack.message",
+        handler=reply,
+        where={"data.thread_id": event.data["message_id"]},
+    )
+    run.schedule(delay_seconds=3600, handler=remind)
+    ctx.store.increment(key="reports_received")
+
 
 def reply(event, ctx):
-    # More complex phase/role/eligibility checks belong here.
-    ctx.run.state.set("last_reply", event.data["text"])
-    if event.data["text"] == "resolved":
-        ctx.run.state.set("outcome", "resolved")
+    # Role, phase and eligibility checks belong here, not in the filter.
+    ctx.run.state.set(key="last_reply", value=event.data["text"])
+    if event.data["text"].strip().lower() == "resolved":
+        ctx.run.state.set(key="outcome", value="resolved")
         ctx.run.complete()
 
-def remind(ctx):
-    ctx.log("Report is still open")
+
+def remind(event, ctx):
+    ctx.post_message(
+        target_id=ctx.run.state.get(key="channel"), text="This report is still open."
+    )
 ```
 
-Use actual connected channel IDs. `ctx.store` is policy-wide; `run.state` uses the
-same API with a run owner. `ctx.config` is read-only, pinned configuration. State
-values are JSON, and `.increment()` / `.setdefault()` are atomic. Namespace views
-(`ctx.store.namespace("reports")`) stay inside the same owner's scope.
+Nothing in a policy is substituted in before it runs. The channel comes from
+`ctx.config`, like every other deployment setting, so the file in the
+repository is byte for byte the file that executes -- which is also why the
+same file rehearses in the sandbox and installs into Slack.
 
-`ctx.on(type, handler, where={...})` registers a policy listener; `run.on(...)`
-registers a run listener. A filter takes one operator per field -- a bare scalar
-for type-strict equality, or `{"in": [...]}`, `{"not": value}` (also a list, for
-none-of), `{"prefix": text}`, `{"contains": text}`, `{"exists": true|false}`.
-Text comparison is case-sensitive, because routing should not silently fold
-case; handlers normalise text anyway.
+`ctx.store` is policy-wide; `run.state` is the same API with a run as its
+owner. `ctx.config` is read-only and pinned to the revision. State values are
+JSON, and `increment`, `setdefault`, `update` and `append` are atomic.
+Namespace views (`ctx.store.namespace("reports")`) stay inside the same
+owner's scope.
+
+## Where a filter's fields come from
+
+`ctx.on(event_type=, handler=, where={...})` registers a policy listener;
+`run.on(...)` registers one that lives only as long as the run.
+
+**Every `where` field is a path on the event object the handler receives.**
+That is the whole rule, and it is why the `data.` prefix is there:
+
+| in the filter | in the handler | what it is |
+|---|---|---|
+| `"data.channel_id"` | `event.data["channel_id"]` | the platform's own payload |
+| `"data.text"` | `event.data["text"]` | the platform's own payload |
+| `"author"` | `event.author` | the engine's: `member`, `bot` or `system` |
+| `"actor_id"` | `event.actor_id` | the engine's: who did it, platform id |
+| `"mode"` | `event.mode` | the engine's: observed, requested, executed |
+
+`data` is one Slack message as Slack sent it, normalized by the integration
+and otherwise untouched; the manifest lists the fields per event type. The
+unprefixed fields are the engine's own and mean the same thing on every
+platform. Keeping the prefix is what makes that difference visible in the
+filter, and it means there is exactly one spelling to learn: if the handler
+reads `event.data["thread_id"]`, the filter says `"data.thread_id"`.
+
+A filter takes **one operator per field** -- a bare scalar for type-strict
+equality, or `{"in": [...]}`, `{"not": value}` (also a list, for none-of),
+`{"prefix": text}`, `{"iprefix": text}`, `{"contains": text}`,
+`{"icontains": text}`, `{"exists": true|false}`. Text comparison is
+case-sensitive unless the operator starts with `i`, because routing should not
+fold case invisibly.
 
 Equality conditions are indexed in `SubscriptionFilter` and pruned by the
 database, so a channel with many listening policies does not load all of them
@@ -54,46 +97,56 @@ Deliberately unsupported: regular expressions (a pathological pattern would run
 for every event with no capability check in front of it), numeric comparison,
 cross-field tests, and anything reading state. The test for a new operator is
 whether it can be decided from the event alone, in constant time, with no I/O.
+A filter is not meant to carry the policy's logic -- it decides whether the
+handler is worth waking.
 
-Filters compare scalar values on
-`actor_id`, `mode`, `platform_id`, and `data.<field>`. Slack interactions expose
-`data.action_id`, `data.message_id`, and `data.value`. Filters need not express all
-business logic. Repeated registration with identical owner/revision/conditions is
-idempotent; two different runs are two distinct subscriptions.
+Repeated registration with identical owner/revision/conditions is idempotent;
+two different runs are two distinct subscriptions.
 
-Callbacks take saved arguments and `ctx` last. `run.schedule(...)` binds the run;
-`ctx.schedule(...)` uses the current run if one exists. Completing/cancelling a run
-removes its listeners and cancels its pending timers. Pausing preserves both.
-There is no `await`-based suspended execution or implicit periodic check.
+`run.schedule(delay_seconds=, handler=)` binds a timer to the run;
+`ctx.schedule(...)` uses the current run when a delivery is inside one.
+Completing or cancelling a run removes its listeners and cancels its pending
+timers, which is why no example tracks a timer id; pausing preserves both.
+`run.cancel_timer(timer_id)` drops a single one early -- on the same object
+that scheduled it. There is no `await`-based suspended execution and no
+implicit periodic check.
 
 ## Optional voting
 
-`run.open_vote(target=, title=, options=, ballot=, scale=, eligible_voters=None)`
+`run.open_vote(target=, title=, options=, ballot_format=, scale=, eligible_voters=None)`
 returns a vote with an `id`, `.on(event_type=, handler=)`, `.results()`, `.ballots()`
 and `.close()`. Vote handlers receive `vote.changed` or `vote.closed` with the bound
 `ctx.run`; the event carries **only ids, not the tally**, so a handler re-reads
 `ctx.get_vote(vote_id=event.data["vote_id"]).results()` rather than trusting a number
-that was true when the event was queued. Results are raw numbers; thresholds, ties,
+that was true when the event was queued. The `vote_id` is on the event because the
+voting feature puts it there (`features/voting.emit_vote_event`) -- nothing else in
+the engine knows what a vote is. Results are raw numbers; thresholds, ties,
 winners and approvals are script decisions. Several votes can coexist in one run --
 that is how a multi-round election stays one run.
 
-There are **two ballot shapes, not four**. The retired engine had `SelectVote`,
-`BooleanVote`, `ChoiceVote` and `NumberVote`; three of those are the same shape.
+There are **two ballot formats, not four**. The retired engine had `SelectVote`,
+`BooleanVote`, `ChoiceVote` and `NumberVote`; three of those are the same format.
 `BooleanVote` is a choice between two options, `ChoiceVote` a choice among several,
 and `NumberVote` one number with no options to attach it to. Only `SelectVote` was
 structurally different -- it stored a candidate *and* an option per row, i.e. a value
 for each option.
 
-| `ballot` | one person's ballot | `Ballot.value` | `results()` |
+| `ballot_format` | the voter is asked to | `Ballot.value` | `results()` |
 |---|---|---|---|
-| `"one"` (default) | picks one option | the option | voters per option |
-| `"score"` | gives each option 1..`scale` | `{option: number}` | sum per option |
+| `"choose_one"` (default) | pick one option | the option | voters per option |
+| `"score_each"` | give every option 1..`scale` | `{option: number}` | sum per option |
 
-A scored ballot is built one click at a time, because that is all a Slack button can
-say, and each click merges into the voter's existing ballot. Ranking is `"score"` read
-as a ranking: the engine sums, and Borda, range voting and "highest average" are all
-readings of the same numbers, which is the policy's choice to make. `vote.ballots()`
-returns the raw ballots for a policy that wants to compute its own.
+Each format is named for the instruction the voter gets, because that is the only
+thing that differs between them. The model field is `ballot_format` and not
+`ballot`, because `vote.ballots` are the ballots people cast, and a singular one
+letter away from a plural meaning something else is a trap.
+
+A `score_each` ballot is built one click at a time, because that is all a Slack
+button can say, and each click merges into the voter's existing ballot. Ranking is
+`score_each` read as a ranking: the engine sums, and Borda, range voting and
+"highest average" are all readings of the same numbers, which is the policy's choice
+to make. `vote.ballots()` returns the raw ballots for a policy that wants to compute
+its own -- `08_scored_budget` funds by highest average, not by the sum.
 
 The [two-round election example](../policykit/coding_agent/examples/03-election.json)
 contains a complete script and scenarios. Its primary and final polls use the same
@@ -107,11 +160,12 @@ grant. The coding agent reports literal operation grants for review before insta
 A new revision cannot enlarge its current policy's grants at runtime. No state
 interface accepts another policy ID or offers a query over completed runs.
 
-`ctx.request` exists only for an explicit governed action assigned to this policy.
-Its `.approve()` / `.reject()` decide that action once. These decisions do not
-complete a run. `ctx.approve()` / `.reject()` are compatibility spellings for this
-same request operation, and raise for ordinary observations. To reject a report or
-vote, store that domain outcome in state; to moderate a message, invoke an explicitly
+`ctx.request` exists only for an explicit governed action assigned to this policy,
+and it only reports: `.id` and `.status`. Deciding it is `ctx.approve()` or
+`ctx.reject()`, which decide that action once and raise for an ordinary
+observation. There is one spelling, not two: things a policy DOES are flat verbs
+on `ctx`. These decisions do not complete a run. To reject a report or a vote,
+store that domain outcome in state; to moderate a message, invoke an explicitly
 granted platform operation.
 
 Administrators can read/set authority assignments at
@@ -147,7 +201,7 @@ knows.
 **Things the policy DOES are flat verbs on `ctx`:** `post_message`,
 `create_channel`, `open_vote`, `get_vote`, `schedule`, `on`, `execute_action`.
 **Things it reads or holds are namespaces:** `ctx.store`, `ctx.config`,
-`ctx.run`, `ctx.runs`, `ctx.request`. This is why `ctx.votes.open()` is now
+`ctx.run`, `ctx.request`. This is why `ctx.votes.open()` is now
 `ctx.open_vote()`: the old name read as a collection of every vote the policy
 ever held, and it never was one -- it was a verb wearing a noun's clothes.
 
@@ -168,9 +222,10 @@ was a different kind of object one letter away from `ctx.run`, which is a
 trap, and there is still deliberately no way to enumerate a policy's runs.
 
 **A key/value call takes `key` first**, and **everything is called with keyword
-arguments.** The second rule is not pedantry: adding `ballot` to `open_vote`
-silently changed the meaning of every positional call that passed
-`eligible_voters` fourth.
+arguments.** The second rule is not pedantry: adding `ballot_format` to
+`open_vote` silently changed the meaning of every positional call that passed
+`eligible_voters` fourth. `tests/test_architecture_audit.py` now fails if the
+three spellings of that signature drift apart again.
 
 ## Messages with parts
 

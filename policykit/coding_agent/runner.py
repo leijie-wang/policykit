@@ -90,7 +90,7 @@ EVERY handler takes exactly (event, ctx) -- event handlers, vote handlers and ti
 callbacks alike. A timer's event is the occurrence it was scheduled from, or None.
 ctx.schedule takes no saved arguments; put what a callback needs in run.state.
 ctx.open_vote(...) / run.open_vote(...) open a vote and ctx.get_vote(vote_id) reads one;
-ballot="one" is a single choice and ballot="score" asks each voter for 1..scale per
+ballot_format="choose_one" asks each voter to pick one option; "score_each" asks for 1..scale per
 option. vote.on(event_type, handler) subscribes to vote.changed or vote.closed for that
 vote. vote.results() returns raw numbers with no majority rule; count in the handler and
 close the vote explicitly. There is no past-run search API.

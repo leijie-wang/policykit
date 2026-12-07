@@ -46,6 +46,10 @@ class VotingFeatureTests(TestCase):
         install_script_policy(self.p, platform=self.adapter)
         self.ctx = PolicyRuntimeContext(self.p, platform=self.adapter)
 
+    def last_blocks(self):
+        """Blocks reach Slack JSON-encoded; decode before inspecting them."""
+        return json.loads(self.calls[-1][1]["blocks"])
+
     def cast(self, vote, actor, option, **override):
         data = {
             **vote.binding,
@@ -79,7 +83,7 @@ class VotingFeatureTests(TestCase):
         run.complete()
         self.assertEqual(second.status, "closed")
         self.assertEqual(
-            self.calls[-1][1]["blocks"][-1]["elements"][0]["text"], "Voting closed"
+            self.last_blocks()[-1]["elements"][0]["text"], "Voting closed"
         )
 
     def test_vote_binding_and_owner_prevent_cross_case_access(self):
@@ -137,6 +141,26 @@ def changed(event, ctx):
         handle = self.ctx.votes.open("C1", "Private vote")
         self.cast(Vote.objects.get(pk=handle.id), "U1", "yes")
         self.assertIsNone(StateStore(other).get("seen"))
+
+    def test_vote_blocks_are_sent_as_json_slack_accepts(self):
+        """Metagov reaches Slack through a form-encoded body (requests `data=`),
+        so a bare list of blocks arrives as a Python repr and Slack answers
+        invalid_blocks_format. Every block payload must be a JSON string."""
+        run = self.ctx.runs.start("Adoption")
+        handle = run.votes.open("C1", "Adopt?", ["yes", "no"])
+        self.cast(Vote.objects.get(pk=handle.id), "U1", "yes")
+
+        payloads = [
+            values for method, values in self.calls if "blocks" in values
+        ]
+        self.assertTrue(payloads, "the provider never sent a block payload")
+        for values in payloads:
+            self.assertIsInstance(
+                values["blocks"], str, "blocks must be JSON-encoded for Slack"
+            )
+            decoded = json.loads(values["blocks"])
+            self.assertIsInstance(decoded, list)
+            self.assertTrue(all("type" in block for block in decoded))
 
 
 class GatewayInteractionTests(TestCase):

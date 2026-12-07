@@ -311,7 +311,16 @@ DJANGO_DATADOG_LOGGER_EXTRA_INCLUDE = r"^.*$"
 CELERY_RESULT_BACKEND = 'django-db'
 CELERY_CACHE_BACKEND = 'django-cache'
 
+# How often beat polls for work. A ctx.schedule() callback cannot fire sooner
+# than the next poll, so this is the floor on observable timer latency: a 10s
+# timer on a 60s poll still takes up to a minute. Shorten it locally (see
+# POLICYKIT_CALLBACK_POLL_SECONDS below) when testing workflows by hand.
 CELERY_BEAT_FREQUENCY = 60.0
+
+# Scheduled callbacks get their own, optionally faster, poll.
+CALLBACK_POLL_FREQUENCY = float(
+    os.environ.get("POLICYKIT_CALLBACK_POLL_SECONDS", CELERY_BEAT_FREQUENCY)
+)
 
 CELERY_BEAT_SCHEDULE = {
     # Bound the size of stored evaluation logs
@@ -332,7 +341,7 @@ CELERY_BEAT_SCHEDULE = {
     # Fire due ctx.schedule() callbacks from script policies
     "scheduled-callbacks-beat": {
         "task": "policyengine.tasks.fire_due_scheduled_callbacks",
-        "schedule": CELERY_BEAT_FREQUENCY,
+        "schedule": CALLBACK_POLL_FREQUENCY,
     },
     # Metagov task for polling external platforms
     "metagov-plugins-beat": {

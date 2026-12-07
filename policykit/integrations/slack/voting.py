@@ -1,4 +1,5 @@
 """PolicyKit's Slack voting feature. Metagov only transports API calls/events."""
+import json
 import logging
 import uuid
 from django.db import transaction
@@ -67,7 +68,13 @@ class SlackVotingProvider(VotingProvider):
     def open(self, vote, target):
         result = self.slack._make_generic_api_call(
             "chat.postMessage",
-            {"channel": target, "text": vote.title, "blocks": self.blocks(vote)},
+            {
+                "channel": target,
+                "text": vote.title,
+                # Metagov form-encodes the payload, so blocks must be a JSON
+                # string -- a bare list reaches Slack as a Python repr.
+                "blocks": json.dumps(self.blocks(vote)),
+            },
         )
         if not result or not result.get("ts"):
             raise ValueError("Slack did not return a message ID for the vote")
@@ -80,7 +87,7 @@ class SlackVotingProvider(VotingProvider):
                 "channel": vote.binding["channel_id"],
                 "ts": vote.binding["message_id"],
                 "text": vote.title,
-                "blocks": self.blocks(vote),
+                "blocks": json.dumps(self.blocks(vote)),
             },
         )
 

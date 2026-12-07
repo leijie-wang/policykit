@@ -3,8 +3,11 @@ subscriptions with a `where` filter, and the run-state vs policy-state
 distinction -- this conversation belongs to the run, the per-user report
 count belongs to the policy.
 
-Say `report: something`. The bot opens a thread. Reply in that thread;
-reply `resolved` to finish.
+Say `report: something`. The bot acknowledges in the channel. Then start a
+thread on your own report message and reply there; reply `resolved` to finish.
+
+Configuration:
+  close_word -- the thread reply that closes the report (default 'resolved')
 """
 
 def setup(ctx):
@@ -29,7 +32,8 @@ def begin(event, ctx):
     run.on("slack.message", reply, where={"data.thread_id": event.data["message_id"]})
     ctx.post_message(
         event.data["channel_id"],
-        "Report received. Reply in thread; say 'resolved' to close.",
+        "Report received. Reply in a thread on your message; say "
+        f"'{ctx.config.get('close_word', 'resolved')}' to close.",
     )
 
 
@@ -40,7 +44,7 @@ def reply(event, ctx):
     replies = (ctx.run.state.get("replies") or 0) + 1
     ctx.run.state.set("replies", replies)
     ctx.run.state.set("last_reply", text)
-    if text == "resolved":
+    if text == str(ctx.config.get("close_word", "resolved")).lower():
         ctx.run.state.set("outcome", "resolved")
         ctx.post_message(
             ctx.run.state.get("channel"),

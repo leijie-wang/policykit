@@ -2,6 +2,9 @@
 interactivity webhook, vote.changed delivery, run lifecycle.
 
 Say `pk vote`. Click one button. One ballot is enough to close it.
+
+Configuration:
+  threshold -- ballots needed to close (default 1, so you can finish alone)
 """
 
 def setup(ctx):
@@ -24,7 +27,7 @@ def start(event, ctx):
 def changed(event, ctx):
     vote = ctx.votes.get(event.data["vote_id"])
     counts = vote.results()
-    if sum(counts.values()) < 1:
+    if sum(counts.values()) < int(ctx.config.get("threshold", 1)):
         return
     vote.close()
     winner = sorted(counts, key=lambda option: -counts[option])[0]

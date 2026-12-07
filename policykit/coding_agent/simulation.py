@@ -96,6 +96,21 @@ def simulate(script, scenarios, configuration=None):
                     return SlackVotingProvider(slack)
 
                 def platform_call(self, method, values):
+                    # Slack is reached through a form-encoded transport, so a
+                    # block kit payload must already be a JSON string. Check it
+                    # here or rehearsal will pass payloads Slack rejects.
+                    if "blocks" in values:
+                        if not isinstance(values["blocks"], str):
+                            raise ValueError(
+                                "blocks must be a JSON string, got "
+                                f"{type(values['blocks']).__name__}"
+                            )
+                        decoded = json.loads(values["blocks"])
+                        if not isinstance(decoded, list):
+                            raise ValueError("blocks must encode a JSON array")
+                        for block in decoded:
+                            if not isinstance(block, dict) or "type" not in block:
+                                raise ValueError("each block needs a 'type'")
                     if method == "chat.postMessage":
                         return {
                             "ts": self.post_message(values["channel"], values["text"]),

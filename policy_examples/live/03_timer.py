@@ -1,11 +1,18 @@
 """3. Scheduling. Proves: run-scoped timer, run state surviving between
 invocations, and that a timer keeps its workspace (the bug fixed in 6fbcb3de).
 
-Say `pk timer`. The bot confirms, then follows up ~60s later.
+Say `pk timer`. The bot confirms, then follows up after `delay_seconds`.
+
+Configuration:
+  delay_seconds -- how long to wait before the follow-up (default 10)
 """
 
 def setup(ctx):
     ctx.on("slack.message", start, where={"data.channel_id": "__CHANNEL__"})
+
+
+def delay(ctx):
+    return int(ctx.config.get("delay_seconds", 10))
 
 
 def start(event, ctx):
@@ -13,11 +20,14 @@ def start(event, ctx):
         return
     if event.data.get("text", "").strip().lower() != "pk timer":
         return
+    seconds = delay(ctx)
     run = ctx.runs.start("Delayed follow-up")
     run.state.set("channel", event.data["channel_id"])
     run.state.set("asked_by", event.actor_id)
-    ctx.post_message(event.data["channel_id"], "Timer started. Back in about a minute.")
-    run.schedule(60, follow_up)
+    ctx.post_message(
+        event.data["channel_id"], f"Timer started. Back in {seconds}s."
+    )
+    run.schedule(seconds, follow_up)
 
 
 def follow_up(ctx):

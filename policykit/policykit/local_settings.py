@@ -43,6 +43,17 @@ LOGGING = {
 }
 # The SPA owns product assets. Django retains admin and standalone error pages.
 STATICFILES_DIRS = []
+# Hand-testing a workflow means watching it finish, so poll scheduled callbacks
+# every few seconds instead of every minute. Production keeps the 60s default.
+CALLBACK_POLL_FREQUENCY = float(os.environ.get("POLICYKIT_CALLBACK_POLL_SECONDS", 5))
+CELERY_BEAT_SCHEDULE = {
+    **CELERY_BEAT_SCHEDULE,
+    "scheduled-callbacks-beat": {
+        **CELERY_BEAT_SCHEDULE["scheduled-callbacks-beat"],
+        "schedule": CALLBACK_POLL_FREQUENCY,
+    },
+}
+
 # Local-only serving also works for the Slack profile, where DEBUG is False.
 # Production must serve STATIC_ROOT through its web server instead.
 POLICYKIT_SERVE_STATIC = True

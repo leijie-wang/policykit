@@ -2,7 +2,13 @@
 chooses its own mechanism: this vote closes on a deadline OR on reaching
 a threshold, whichever happens first.
 
-Say `pk deadline`. Either click a button, or wait ~90s.
+Say `pk deadline`. Either reach `threshold` votes, or wait `deadline_seconds`.
+With one real voter, raise the threshold and let the deadline close it, or
+use `.local/simulate-vote` to add stand-in ballots.
+
+Configuration:
+  deadline_seconds -- when to close regardless of turnout (default 20)
+  threshold        -- ballots that close it early (default 2)
 """
 
 def setup(ctx):
@@ -14,20 +20,24 @@ def start(event, ctx):
         return
     if event.data.get("text", "").strip().lower() != "pk deadline":
         return
+    seconds = int(ctx.config.get("deadline_seconds", 20))
+    threshold = int(ctx.config.get("threshold", 2))
     run = ctx.runs.start("Vote with a deadline")
     run.state.set("channel", event.data["channel_id"])
     vote = run.votes.open(
-        event.data["channel_id"], "Deadline vote: approve?", ["approve", "reject"]
+        event.data["channel_id"],
+        f"Deadline vote: approve? ({threshold} to decide, {seconds}s limit)",
+        ["approve", "reject"],
     )
     run.state.set("vote_id", vote.id)
     vote.on(changed)
-    run.schedule(90, deadline)
+    run.schedule(seconds, deadline)
 
 
 def changed(event, ctx):
     vote = ctx.votes.get(event.data["vote_id"])
     counts = vote.results()
-    if sum(counts.values()) < 2:
+    if sum(counts.values()) < int(ctx.config.get("threshold", 2)):
         return
     finish_vote(ctx, vote, "threshold")
 
@@ -53,4 +63,5 @@ def finish_vote(ctx, vote, reason):
             ctx.run.state.get("channel"),
             f"Closed by {reason}. Result: {winner} ({counts})",
         )
+    ctx.store.increment("deadline_votes_closed")
     ctx.run.complete()

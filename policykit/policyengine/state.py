@@ -64,6 +64,54 @@ class StateStore:
         return self.set(key, value + amount)
 
     @transaction.atomic
+    def update(self, key, field, value):
+        """Set one field of a dict-valued key, reading and writing under one lock.
+
+        Without this, a policy that keeps "a record per member" in one entry
+        has to read the dict, change it and write it back, and two reports
+        arriving together lose one of the two writes. The alternative shape --
+        one state key per member -- avoids the race but spreads one concept
+        over as many keys as the community has members.
+        """
+        Policy.objects.select_for_update().get(pk=self._policy_id)
+        current = self.get(key, {})
+        if not isinstance(current, dict):
+            raise ValueError(f"State key '{key}' does not hold an object")
+        current[self._key(field)] = json_copy(value)
+        self.set(key, current)
+        return current[field]
+
+    @transaction.atomic
+    def append(self, key, value, field=None, limit=None):
+        """Add one entry to a list, under the same lock as the read.
+
+        `field` appends to the list at one field of a dict-valued key, which
+        is the "history per member" shape; `limit` keeps only the most recent
+        entries, because a per-member history that is never trimmed is an
+        unbounded row in the database.
+        """
+        Policy.objects.select_for_update().get(pk=self._policy_id)
+        if limit is not None and (type(limit) is not int or limit < 1):
+            raise ValueError("limit must be a positive whole number")
+        if field is None:
+            entries = self.get(key, [])
+            if not isinstance(entries, list):
+                raise ValueError(f"State key '{key}' does not hold a list")
+            entries.append(json_copy(value))
+            self.set(key, entries[-limit:] if limit else entries)
+            return len(entries)
+        current = self.get(key, {})
+        if not isinstance(current, dict):
+            raise ValueError(f"State key '{key}' does not hold an object")
+        entries = current.get(self._key(field), [])
+        if not isinstance(entries, list):
+            raise ValueError(f"State key '{key}.{field}' does not hold a list")
+        entries.append(json_copy(value))
+        current[field] = entries[-limit:] if limit else entries
+        self.set(key, current)
+        return len(entries)
+
+    @transaction.atomic
     def setdefault(self, key, default=None):
         Policy.objects.select_for_update().get(pk=self._policy_id)
         if key in self:

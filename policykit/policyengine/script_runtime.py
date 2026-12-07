@@ -203,6 +203,16 @@ class PlatformAdapter:
     def post_message(self, target_id, text):
         raise NotImplementedError
 
+    def create_channel(self, name, members=(), private=False):
+        """A private space for one governance process, returning its id.
+
+        Deliberation that belongs to one report, one appeal or one case does
+        not belong in the channel everybody reads. A policy that can only post
+        messages has to choose between leaking the case and holding it in
+        threads nobody can be added to.
+        """
+        raise NotImplementedError
+
     def count_members(self):
         raise NotImplementedError
 
@@ -461,6 +471,16 @@ def build_manifest(adapter_cls=None):
             "ctx.run."
         ),
         "platform": adapter_cls.platform,
+        "diagnostics": (
+            "The engine records every attempt to run this script -- install, "
+            "event handler and timer -- with the traceback through the script's "
+            "own lines, and records any subscription that was one filter "
+            "condition away from firing. Read them with GET agent/diagnostics "
+            "or `manage.py policy_diagnostics --failures`. A rehearsal report "
+            "carries the same records as scenario.diagnostics and "
+            "scenario.near_misses. Do not add logging to make a failure "
+            "visible; ctx.log() is for what only the policy knows."
+        ),
         "ctx_methods": _describe_methods(PolicyRuntimeContext, "ctx.")
         + _describe_methods(PolicyStore, "ctx.store."),
         "event_attributes": list(EVENT_ATTRIBUTES),
@@ -498,6 +518,46 @@ def build_deployment_context(community, platform=None):
 
 
 def install_script_policy(policy, platform=None, force=False):
+    """Install, and record the attempt whether or not it worked.
+
+    Installation is one transaction, so a setup() that raises leaves no
+    revision and no listeners behind -- and, without this wrapper, no record
+    either. A policy that cannot even be installed is the first thing the
+    coding agent needs to read about, so the diagnostic is written after the
+    rollback rather than inside it.
+    """
+    from policyengine.models import PolicyDiagnostic
+    from policyengine import diagnostics
+
+    clock = diagnostics.timed()
+    try:
+        with clock:
+            handlers = _install_script_policy(policy, platform=platform, force=force)
+    except Exception as exc:
+        diagnostics.record(
+            policy,
+            PolicyDiagnostic.INSTALL,
+            status=PolicyDiagnostic.ERROR,
+            handler="setup",
+            exc=exc,
+            script_code=policy.script_code,
+            duration_ms=clock.ms,
+            detail={"force": force, "revision_attempted": policy.revisions.count() + 1},
+        )
+        raise
+    diagnostics.record(
+        policy,
+        PolicyDiagnostic.INSTALL,
+        status=PolicyDiagnostic.OK,
+        handler="setup",
+        revision=policy.active_revision,
+        duration_ms=clock.ms,
+        detail={"force": force, "handlers": handlers or {}},
+    )
+    return handlers
+
+
+def _install_script_policy(policy, platform=None, force=False):
     """Publish a revision, cancel everything in flight, and rebuild the listeners.
 
     Reinstalling ends every active run of this policy. The alternative -- letting
@@ -612,7 +672,8 @@ def dispatch_event(
 
 
 def run_scheduled_callback(row, platform=None):
-    from policyengine.models import PolicyRun
+    from policyengine.models import PolicyRun, PolicyDiagnostic
+    from policyengine import diagnostics
     from django.db import transaction
 
     if not row.revision_id:
@@ -627,15 +688,43 @@ def run_scheduled_callback(row, platform=None):
         event=row.run.trigger_event if row.run_id else None,
         request=row.request,
     )
+    common = dict(
+        handler=row.function_name,
+        revision=row.revision,
+        run=row.run,
+        event=row.run.trigger_event if row.run_id else None,
+        detail={"scheduled_for": row.run_at.isoformat(), "args": row.args or []},
+    )
+    clock = diagnostics.timed()
     try:
-        with transaction.atomic():
-            return execute_policy_script(
+        with transaction.atomic(), clock:
+            result = execute_policy_script(
                 row.revision.script_code, row.function_name, *(row.args or []), ctx
             )
     except Exception as exc:
+        # Recorded outside the rolled-back transaction, with the policy's own
+        # traceback lines: a timer that fires at 3am and raises is the case
+        # where nobody is watching the log.
+        diagnostics.record(
+            row.policy,
+            PolicyDiagnostic.CALLBACK,
+            status=PolicyDiagnostic.ERROR,
+            exc=exc,
+            script_code=row.revision.script_code,
+            duration_ms=clock.ms,
+            **common,
+        )
         if row.run_id:
             PolicyRun.objects.filter(pk=row.run_id).update(
-                status="error", error=f"{type(exc).__name__}: {exc}"
+                status="error", error=diagnostics.describe(exc)
             )
-        ctx.log(f"Scheduled callback failed: {type(exc).__name__}: {exc}", "error")
+        ctx.log(f"Scheduled callback failed: {diagnostics.describe(exc)}", "error")
         raise
+    diagnostics.record(
+        row.policy,
+        PolicyDiagnostic.CALLBACK,
+        status=PolicyDiagnostic.OK,
+        duration_ms=clock.ms,
+        **common,
+    )
+    return result

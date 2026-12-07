@@ -1,0 +1,74 @@
+[
+  {
+    "name": "no majority in round 1 sends the top two to a runoff on the same run",
+    "community_setup": {
+      "channels": [{"id": "C1", "name": "hello"}],
+      "users": [
+        {"id": "U1", "name": "ana", "roles": ["Community member"]},
+        {"id": "U2", "name": "ben", "roles": ["Community member"]},
+        {"id": "U3", "name": "cleo", "roles": ["Community member"]},
+        {"id": "U4", "name": "dee", "roles": ["Community member"]},
+        {"id": "U5", "name": "eve", "roles": ["Community member"]}
+      ]
+    },
+    "configuration": {"candidates": ["ana", "ben", "cleo"], "round_seconds": 30, "majority": 0.9},
+    "events": [
+      {"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk election", "timestamp": "1"}},
+      {"type": "vote_cast", "actor_id": "U1", "at": 1, "data": {"vote": 0, "value": "ana"}},
+      {"type": "vote_cast", "actor_id": "U2", "at": 2, "data": {"vote": 0, "value": "ana"}},
+      {"type": "vote_cast", "actor_id": "U3", "at": 3, "data": {"vote": 0, "value": "ben"}},
+      {"type": "vote_cast", "actor_id": "U4", "at": 4, "data": {"vote": 0, "value": "ben"}},
+      {"type": "vote_cast", "actor_id": "U5", "at": 5, "data": {"vote": 0, "value": "cleo"}},
+      {"type": "vote_cast", "actor_id": "U1", "at": 35, "data": {"vote": 1, "value": "ana"}},
+      {"type": "vote_cast", "actor_id": "U2", "at": 36, "data": {"vote": 1, "value": "ana"}},
+      {"type": "vote_cast", "actor_id": "U3", "at": 37, "data": {"vote": 1, "value": "ben"}}
+    ],
+    "time_limit": 70,
+    "assertions": [
+      {"type": "run_count", "expected": {"count": 1}},
+      {"type": "run_status", "expected": {"run": 0, "status": "completed"}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "round", "value": 2}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "round_1_counts", "value": {"ana": 2, "ben": 2, "cleo": 1}}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "outcome", "value": "ana"}},
+      {"type": "message_posted", "expected": {"channel_id": "C1", "contains": "Runoff between"}},
+      {"type": "message_posted", "expected": {"channel_id": "C1", "contains": "Elected: ana (plurality in the runoff)"}},
+      {"type": "store_equals", "expected": {"key": "elections_decided", "value": 1}}
+    ]
+  },
+  {
+    "name": "a clear majority in round 1 wins outright with no runoff",
+    "community_setup": {
+      "channels": [{"id": "C1", "name": "hello"}],
+      "users": [
+        {"id": "U1", "name": "ana", "roles": ["Community member"]},
+        {"id": "U2", "name": "ben", "roles": ["Community member"]},
+        {"id": "U3", "name": "cleo", "roles": ["Community member"]}
+      ]
+    },
+    "configuration": {"candidates": ["ana", "ben", "cleo"], "round_seconds": 30, "majority": 0.5},
+    "events": [
+      {"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk election", "timestamp": "1"}},
+      {"type": "vote_cast", "actor_id": "U1", "at": 1, "data": {"vote": 0, "value": "ana"}},
+      {"type": "vote_cast", "actor_id": "U2", "at": 2, "data": {"vote": 0, "value": "ana"}}
+    ],
+    "time_limit": 10,
+    "assertions": [
+      {"type": "run_status", "expected": {"run": 0, "status": "completed"}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "round", "value": 1}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "outcome", "value": "ana"}},
+      {"type": "message_posted", "expected": {"channel_id": "C1", "contains": "Elected: ana (majority in round 1)"}}
+    ]
+  },
+  {
+    "name": "an election nobody votes in closes at the deadline",
+    "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}]},
+    "configuration": {"candidates": ["ana", "ben", "cleo"], "round_seconds": 30, "majority": 0.5},
+    "events": [{"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk election", "timestamp": "1"}}],
+    "time_limit": 40,
+    "assertions": [
+      {"type": "run_status", "expected": {"run": 0, "status": "completed"}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "outcome", "value": "no_quorum"}},
+      {"type": "message_posted", "expected": {"channel_id": "C1", "contains": "nobody voted"}}
+    ]
+  }
+]

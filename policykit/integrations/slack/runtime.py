@@ -1,4 +1,6 @@
 """Slack implementation of the script runtime platform interface."""
+import re
+
 from policyengine.script_runtime import PlatformAdapter, PolicyScriptError, _namespace
 
 
@@ -127,6 +129,42 @@ class SlackPlatformAdapter(PlatformAdapter):
             or {}
         )
         return response.get("ts")
+
+    CHANNEL_NAME = re.compile(r"^[a-z0-9_-]{1,80}$")
+
+    def create_channel(self, name, members=(), private=True):
+        """conversations.create, then one invite for everybody named.
+
+        Slack's naming rules are strict and its error for breaking them
+        ("invalid_name_specials") does not say which character was wrong, so
+        check here and say so in terms the script's author can act on.
+        """
+        if not self.CHANNEL_NAME.match(name):
+            raise PolicyScriptError(
+                f"Slack channel names are 1-80 characters of lowercase letters, "
+                f"digits, hyphens and underscores; got {name!r}"
+            )
+        response = (
+            self.slack._make_generic_api_call(
+                "conversations.create",
+                {"name": name, "is_private": "true" if private else "false"},
+            )
+            or {}
+        )
+        channel = response.get("channel") or {}
+        channel_id = channel.get("id")
+        if not channel_id:
+            raise PolicyScriptError(f"Slack did not return a channel for {name!r}")
+        people = [u for u in dict.fromkeys(members) if u]
+        if people:
+            # One call for all of them: Slack reports already_in_channel as an
+            # error for the whole batch, so the policy's own bot is excluded by
+            # the caller, not here.
+            self.slack._make_generic_api_call(
+                "conversations.invite",
+                {"channel": channel_id, "users": ",".join(people)},
+            )
+        return {"id": channel_id, "name": channel.get("name", name)}
 
     def count_members(self):
         # Every non-bot member of the workspace, from Slack itself

@@ -1,0 +1,33 @@
+[
+  {
+    "name": "one ballot closes the vote and completes the run",
+    "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}]},
+    "events": [
+      {"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk vote", "timestamp": "1"}},
+      {"type": "vote_cast", "actor_id": "U1", "at": 1, "data": {"vote": 0, "value": "yes"}}
+    ],
+    "time_limit": 2,
+    "assertions": [
+      {"type": "run_count", "expected": {"count": 1}},
+      {"type": "run_status", "expected": {"run": 0, "status": "completed"}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "outcome", "value": "yes"}},
+      {"type": "vote_results", "expected": {"vote": 0, "counts": {"yes": 1, "no": 0}}},
+      {"type": "message_posted", "expected": {"channel_id": "C1", "contains": "Vote closed. Result: yes"}},
+      {"type": "store_equals", "expected": {"key": "votes_completed", "value": 1}}
+    ]
+  },
+  {
+    "name": "a threshold of two leaves the run open after one ballot",
+    "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}, {"id": "U2", "name": "ben", "roles": ["Community member"]}]},
+    "configuration": {"threshold": 2},
+    "events": [
+      {"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk vote", "timestamp": "1"}},
+      {"type": "vote_cast", "actor_id": "U1", "at": 1, "data": {"vote": 0, "value": "yes"}}
+    ],
+    "time_limit": 2,
+    "assertions": [
+      {"type": "run_status", "expected": {"run": 0, "status": "active"}},
+      {"type": "message_count", "expected": {"channel_id": "C1", "contains": "Vote closed", "count": 0}}
+    ]
+  }
+]

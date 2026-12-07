@@ -755,7 +755,7 @@ def post_delete_community_platform(sender, instance, **kwargs):
 
 # Register runtime and optional feature records with the same Django app.
 from policyengine.runtime_models import (PolicyRevision, PolicyEvent, PolicyRun, EventSubscription,
-    EventDelivery, SubscriptionFilter, ActionRequest, ActionAuthority)
+    EventDelivery, SubscriptionFilter, ActionRequest, ActionAuthority, PolicyDiagnostic)
 from policyengine.features import models as _feature_models
 # Historical tables remain registered only for migrations and archive inspection.
 from policyengine.history import models as _history_models

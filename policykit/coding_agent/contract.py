@@ -17,6 +17,8 @@ ASSERTIONS = {
     "run_state_equals",
     "run_count",
     "vote_results",
+    "channel_created",
+    "channel_count",
 }
 SCENARIO_GUIDE = """
 Return scenarios as a nonempty JSON list. Each scenario has:
@@ -30,7 +32,8 @@ message_count: {channel_id,contains,count};
 action_taken/action_not_taken: {action_type:'slackpinmessage',parameters:{...}};
 action_count: {action_type, count};
 run_status: {run:0,status:'active'/'paused'/'completed'/'cancelled'/'error'};
-run_state_equals: {run:0,key,value}; run_count: {count}; vote_results: {vote:0,counts:{yes:2,no:1}}.
+run_state_equals: {run:0,key,value}; run_count: {count}; vote_results: {vote:0,counts:{yes:2,no:1}};
+channel_created: {name, members?, private?}; channel_count: {name, count}.
 Run and vote indexes are zero-based creation order. reaction_added/reaction_removed
 update reaction fixtures AND dispatch their corresponding Slack event.
 A vote_cast fixture uses {vote:0,value:'yes'} and actor_id to click the corresponding

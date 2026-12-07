@@ -98,6 +98,45 @@ Administrators can read/set authority assignments at
 or specific qualified names such as `constitution.policykitadduserrole`. Competing
 assignments are rejected instead of resolved by policy order.
 
+## Diagnostics: reading a failure
+
+The engine records every attempt to run script code, without the script asking.
+One `PolicyDiagnostic` row per install, event handler and timer, carrying the
+revision, handler, run, duration, and -- when it raised -- a traceback narrowed
+to the policy's own lines **with the source text of each line**. A policy
+script is compiled from a string, so an ordinary Python traceback shows its
+line numbers with no text; `policyengine/diagnostics.py` fills the text back in
+from the revision.
+
+It also records the opposite failure: a subscription that was one filter
+condition short of firing, with the field, the operator, what the filter wanted
+and what the event actually carried. That is the answer to "my policy did
+nothing", which is otherwise unanswerable from outside the process. Two guards
+keep it from becoming noise -- exactly one condition may have failed, and for a
+text operator the event must already match at least half of what the filter
+wanted. Without the second guard, seven policies sharing one channel wrote
+seven rows for every message; with it, `pk vot` writes one row, naming the
+policy that wanted `pk vote`.
+
+Read them:
+
+```
+manage.py policy_diagnostics --failures            # errors, newest first
+manage.py policy_diagnostics --policy 12 --limit 5
+GET /api/app/agent/diagnostics?policy=12&status=error
+```
+
+A rehearsal report carries the same records as `scenario.diagnostics` and
+`scenario.near_misses`, so the sandbox and the deployment explain a failure the
+same way. `.local/rehearse-live-tests` prints both.
+
+Rows are capped per policy (`DIAGNOSTICS_TO_KEEP_PER_POLICY`, default 500) and
+trimmed by a beat task; near-miss recording can be turned off with
+`POLICYKIT_RECORD_NEAR_MISSES=0`. This is debugging output, not an audit trail.
+
+`ctx.log(message, level)` still exists, for what only the policy knows -- "no
+quorum yet, waiting". Nothing a script logs is needed to see that it failed.
+
 ## Publishing and migration
 
 Saving a draft never runs code. Installation runs `setup(ctx)` inside a transaction,
@@ -114,7 +153,10 @@ installation; inspect old scripts and reinstall explicitly. No live Slack migrat
 is performed as part of code review/testing.
 
 Tests use `manage.py test tests webapi coding_agent`; migration coverage creates a
-separate PostgreSQL database. See [runtime-architecture.md](runtime-architecture.md)
+separate PostgreSQL database. The examples in `policy_examples/live` each ship a
+scenario file in `policy_examples/live/scenarios/`; `.local/rehearse-live-tests`
+runs the whole ladder in the sandbox -- no Slack, no credentials -- and prints
+the engine's diagnostics for anything that fails. See [runtime-architecture.md](runtime-architecture.md)
 for lifecycle, dependency boundaries and execution limits.
 
 The proposal cleanup keeps historical table mappings in `policyengine/history/models.py`

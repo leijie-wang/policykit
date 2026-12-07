@@ -1,0 +1,460 @@
+[
+  {
+    "name": "A report opens two channels, takes an intake form, and is decided",
+    "community_setup": {
+      "channels": [
+        {
+          "id": "C1",
+          "name": "hello"
+        }
+      ],
+      "users": [
+        {
+          "id": "UREP",
+          "name": "reporter",
+          "roles": [
+            "Community member"
+          ]
+        },
+        {
+          "id": "USUB",
+          "name": "subject",
+          "roles": [
+            "Community member"
+          ]
+        },
+        {
+          "id": "UMOD1",
+          "name": "mod one",
+          "roles": [
+            "Moderator"
+          ]
+        },
+        {
+          "id": "UMOD2",
+          "name": "mod two",
+          "roles": [
+            "Moderator"
+          ]
+        }
+      ]
+    },
+    "events": [
+      {
+        "type": "message_posted",
+        "actor_id": "UREP",
+        "at": 0,
+        "data": {
+          "channel_id": "C1",
+          "text": "report: <@USUB> keeps spamming",
+          "timestamp": "100"
+        }
+      },
+      {
+        "type": "vote_cast",
+        "actor_id": "UREP",
+        "at": 1,
+        "data": {
+          "vote": 0,
+          "value": "spam"
+        }
+      },
+      {
+        "type": "message_posted",
+        "actor_id": "UREP",
+        "at": 2,
+        "data": {
+          "channel_id": "CSIM1",
+          "text": "They posted the same link eight times.",
+          "timestamp": "101"
+        }
+      },
+      {
+        "type": "message_posted",
+        "actor_id": "UMOD1",
+        "at": 3,
+        "data": {
+          "channel_id": "CSIM2",
+          "text": "Looks like spam to me.",
+          "timestamp": "102"
+        }
+      },
+      {
+        "type": "vote_cast",
+        "actor_id": "UMOD1",
+        "at": 4,
+        "data": {
+          "vote": 1,
+          "value": "warn"
+        }
+      },
+      {
+        "type": "vote_cast",
+        "actor_id": "UMOD2",
+        "at": 5,
+        "data": {
+          "vote": 1,
+          "value": "warn"
+        }
+      }
+    ],
+    "time_limit": 6,
+    "assertions": [
+      {
+        "type": "run_count",
+        "expected": {
+          "count": 1
+        }
+      },
+      {
+        "type": "channel_created",
+        "expected": {
+          "name": "case-1",
+          "private": true,
+          "members": [
+            "UREP",
+            "UMOD1",
+            "UMOD2"
+          ]
+        }
+      },
+      {
+        "type": "channel_created",
+        "expected": {
+          "name": "case-1-mods",
+          "private": true,
+          "members": [
+            "UMOD1",
+            "UMOD2"
+          ]
+        }
+      },
+      {
+        "type": "channel_count",
+        "expected": {
+          "name": "case-1",
+          "count": 2
+        }
+      },
+      {
+        "type": "run_state_equals",
+        "expected": {
+          "run": 0,
+          "key": "category",
+          "value": "spam"
+        }
+      },
+      {
+        "type": "run_state_equals",
+        "expected": {
+          "run": 0,
+          "key": "account",
+          "value": "They posted the same link eight times."
+        }
+      },
+      {
+        "type": "run_state_equals",
+        "expected": {
+          "run": 0,
+          "key": "decision",
+          "value": "warn"
+        }
+      },
+      {
+        "type": "run_status",
+        "expected": {
+          "run": 0,
+          "status": "completed"
+        }
+      },
+      {
+        "type": "message_posted",
+        "expected": {
+          "channel_id": "CSIM1",
+          "contains": "Case 1 decided: warn"
+        }
+      },
+      {
+        "type": "message_posted",
+        "expected": {
+          "channel_id": "C1",
+          "contains": "Case 1 is closed."
+        }
+      },
+      {
+        "type": "store_equals",
+        "expected": {
+          "key": "cases_opened",
+          "value": 1
+        }
+      },
+      {
+        "type": "store_equals",
+        "expected": {
+          "key": "reports_received",
+          "value": {
+            "USUB": [
+              {
+                "case": 1,
+                "category": "spam",
+                "decision": "warn"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "type": "store_equals",
+        "expected": {
+          "key": "reports_filed",
+          "value": {
+            "UREP": [
+              {
+                "case": 1,
+                "category": "spam",
+                "decision": "warn"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "type": "store_equals",
+        "expected": {
+          "key": "case_index",
+          "value": {
+            "1": {
+              "decision": "warn",
+              "category": "spam"
+            }
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "One moderator of two is not a majority, so nothing is decided",
+    "community_setup": {
+      "channels": [
+        {
+          "id": "C1",
+          "name": "hello"
+        }
+      ],
+      "users": [
+        {
+          "id": "UREP",
+          "name": "reporter",
+          "roles": [
+            "Community member"
+          ]
+        },
+        {
+          "id": "USUB",
+          "name": "subject",
+          "roles": [
+            "Community member"
+          ]
+        },
+        {
+          "id": "UMOD1",
+          "name": "mod one",
+          "roles": [
+            "Moderator"
+          ]
+        },
+        {
+          "id": "UMOD2",
+          "name": "mod two",
+          "roles": [
+            "Moderator"
+          ]
+        }
+      ]
+    },
+    "events": [
+      {
+        "type": "message_posted",
+        "actor_id": "UREP",
+        "at": 0,
+        "data": {
+          "channel_id": "C1",
+          "text": "report: <@USUB> was rude",
+          "timestamp": "200"
+        }
+      },
+      {
+        "type": "vote_cast",
+        "actor_id": "UREP",
+        "at": 1,
+        "data": {
+          "vote": 0,
+          "value": "harassment"
+        }
+      },
+      {
+        "type": "message_posted",
+        "actor_id": "UREP",
+        "at": 2,
+        "data": {
+          "channel_id": "CSIM1",
+          "text": "In the thread yesterday.",
+          "timestamp": "201"
+        }
+      },
+      {
+        "type": "vote_cast",
+        "actor_id": "UMOD1",
+        "at": 3,
+        "data": {
+          "vote": 1,
+          "value": "dismiss"
+        }
+      }
+    ],
+    "time_limit": 4,
+    "assertions": [
+      {
+        "type": "run_status",
+        "expected": {
+          "run": 0,
+          "status": "active"
+        }
+      },
+      {
+        "type": "run_state_equals",
+        "expected": {
+          "run": 0,
+          "key": "decision",
+          "value": null
+        }
+      },
+      {
+        "type": "message_count",
+        "expected": {
+          "channel_id": "C1",
+          "contains": "is closed",
+          "count": 0
+        }
+      }
+    ]
+  },
+  {
+    "name": "A report with nobody named is refused and opens no case",
+    "community_setup": {
+      "channels": [
+        {
+          "id": "C1",
+          "name": "hello"
+        }
+      ],
+      "users": [
+        {
+          "id": "UREP",
+          "name": "reporter",
+          "roles": [
+            "Community member"
+          ]
+        },
+        {
+          "id": "UMOD1",
+          "name": "mod one",
+          "roles": [
+            "Moderator"
+          ]
+        }
+      ]
+    },
+    "events": [
+      {
+        "type": "message_posted",
+        "actor_id": "UREP",
+        "at": 0,
+        "data": {
+          "channel_id": "C1",
+          "text": "report: someone was mean",
+          "timestamp": "300"
+        }
+      }
+    ],
+    "time_limit": 1,
+    "assertions": [
+      {
+        "type": "run_count",
+        "expected": {
+          "count": 0
+        }
+      },
+      {
+        "type": "channel_count",
+        "expected": {
+          "name": "case-",
+          "count": 0
+        }
+      },
+      {
+        "type": "message_posted",
+        "expected": {
+          "channel_id": "C1",
+          "contains": "Name the person"
+        }
+      }
+    ]
+  },
+  {
+    "name": "An ordinary message in the watched channel is ignored",
+    "community_setup": {
+      "channels": [
+        {
+          "id": "C1",
+          "name": "hello"
+        }
+      ],
+      "users": [
+        {
+          "id": "UREP",
+          "name": "reporter",
+          "roles": [
+            "Community member"
+          ]
+        },
+        {
+          "id": "UMOD1",
+          "name": "mod one",
+          "roles": [
+            "Moderator"
+          ]
+        }
+      ]
+    },
+    "events": [
+      {
+        "type": "message_posted",
+        "actor_id": "UREP",
+        "at": 0,
+        "data": {
+          "channel_id": "C1",
+          "text": "good morning everyone",
+          "timestamp": "400"
+        }
+      }
+    ],
+    "time_limit": 1,
+    "assertions": [
+      {
+        "type": "run_count",
+        "expected": {
+          "count": 0
+        }
+      },
+      {
+        "type": "message_count",
+        "expected": {
+          "channel_id": "C1",
+          "contains": "",
+          "count": 0
+        }
+      }
+    ]
+  }
+]

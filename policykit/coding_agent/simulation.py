@@ -65,6 +65,7 @@ def simulate(script, scenarios, configuration=None):
     for scenario in scenarios:
         with transaction.atomic():
             messages, actions, proposals, errors = [], [], {}, []
+            channels = []
             setup = scenario.get("community_setup", {})
             clock = [datetime(2026, 1, 1, tzinfo=dt_timezone.utc)]
             start = clock[0]
@@ -125,7 +126,12 @@ def simulate(script, scenarios, configuration=None):
                     return SlackPlatformAdapter.action_classes()
 
                 def get_channels(self):
-                    return [SimpleNamespace(**c) for c in setup.get("channels", [])]
+                    # Channels the policy opened during this scenario count as
+                    # real: a case channel exists from the moment the policy
+                    # makes it, and a scenario has to be able to speak in it.
+                    return [SimpleNamespace(**c) for c in setup.get("channels", [])] + [
+                        SimpleNamespace(id=c["id"], name=c["name"]) for c in channels
+                    ]
 
                 def get_user(self, user_id):
                     user = users.get(user_id)
@@ -150,6 +156,26 @@ def simulate(script, scenarios, configuration=None):
                         {"channel_id": target_id, "text": text, "timestamp": timestamp}
                     )
                     return timestamp
+
+                def create_channel(self, name, members=(), private=True):
+                    # Same rule the real adapter enforces: rehearsal must not
+                    # pass a channel name Slack would reject.
+                    from integrations.slack.runtime import SlackPlatformAdapter
+
+                    if not SlackPlatformAdapter.CHANNEL_NAME.match(name):
+                        raise ValueError(
+                            f"Slack would reject the channel name {name!r}"
+                        )
+                    if any(c["name"] == name for c in channels):
+                        raise ValueError(f"A channel named {name!r} already exists")
+                    channel = {
+                        "id": f"CSIM{len(channels)+1}",
+                        "name": name,
+                        "private": private,
+                        "members": list(members),
+                    }
+                    channels.append(channel)
+                    return {"id": channel["id"], "name": name}
 
                 def execute_action(self, action):
                     values = {
@@ -247,7 +273,8 @@ def simulate(script, scenarios, configuration=None):
                             c.id for c in adapter.get_channels()
                         ]:
                             raise ValueError(
-                                "An event uses a channel missing from community_setup"
+                                f"Event {index} uses channel {channel!r}, which is "
+                                "neither in community_setup nor created by the policy"
                             )
                         timestamp = str(
                             data.get("timestamp")
@@ -314,16 +341,47 @@ def simulate(script, scenarios, configuration=None):
                     )
                 except Exception as exc:
                     errors.append(f"{type(exc).__name__}: {exc}")
-            errors += list(
-                EventDelivery.objects.filter(subscription__policy=policy)
+            # Prefer the engine's own records: they carry the traceback through
+            # the policy's lines, which is what makes a failing rehearsal
+            # actionable rather than just red.
+            from policyengine.models import PolicyDiagnostic
+
+            recorded = list(
+                PolicyDiagnostic.objects.filter(
+                    policy=policy, status=PolicyDiagnostic.ERROR
+                ).order_by("created_at")
+            )
+            errors += [row.traceback or row.error for row in recorded]
+            diagnostics = [
+                {
+                    "phase": row.phase,
+                    "handler": row.handler,
+                    "error": row.error,
+                    "traceback": row.traceback,
+                    "source": row.source,
+                }
+                for row in recorded
+            ]
+            near_misses = [
+                {
+                    "handler": row.handler,
+                    "event_type": row.detail.get("event_type"),
+                    "failed": row.detail.get("failed"),
+                }
+                for row in PolicyDiagnostic.objects.filter(
+                    policy=policy, status=PolicyDiagnostic.SKIPPED
+                ).order_by("created_at")
+            ]
+            # Callbacks that never reached the script -- an archived revision,
+            # say -- have no diagnostic because no script ran.
+            seen = {row.error for row in recorded}
+            errors += [
+                text
+                for text in ScheduledCallback.objects.filter(policy=policy)
                 .exclude(error="")
                 .values_list("error", flat=True)
-            )
-            errors += list(
-                ScheduledCallback.objects.filter(policy=policy)
-                .exclude(error="")
-                .values_list("error", flat=True)
-            )
+                if text not in seen
+            ]
             store = dict(
                 policy.store_entries.filter(
                     run__isnull=True, namespace="script"
@@ -337,6 +395,27 @@ def simulate(script, scenarios, configuration=None):
                 if kind == "store_equals":
                     actual = store.get(expected.get("key"))
                     passed = actual == expected.get("value")
+                elif kind in ("channel_created", "channel_count"):
+                    made = [
+                        c
+                        for c in channels
+                        if expected.get("name", "") in c["name"]
+                        and (
+                            "private" not in expected
+                            or c["private"] == expected["private"]
+                        )
+                        and all(
+                            m in c["members"] for m in expected.get("members", [])
+                        )
+                    ]
+                    actual = len(made) if kind == "channel_count" else [
+                        c["name"] for c in made
+                    ]
+                    passed = (
+                        actual == expected.get("count")
+                        if kind == "channel_count"
+                        else bool(made)
+                    )
                 elif kind in ("message_posted", "message_count"):
                     actual = len(
                         [
@@ -410,8 +489,14 @@ def simulate(script, scenarios, configuration=None):
                     "passed": not errors and all(c["passed"] for c in checks),
                     "assertions": checks,
                     "errors": errors,
+                    "diagnostics": diagnostics,
+                    # Subscriptions that were one condition away from firing.
+                    # When an assertion fails because nothing happened, this is
+                    # usually the line that says why.
+                    "near_misses": near_misses,
                     "messages": messages,
                     "actions": actions,
+                    "channels": channels,
                     "store": store,
                     "runs": [
                         {"id": str(r.pk), "status": r.status, "label": r.label}

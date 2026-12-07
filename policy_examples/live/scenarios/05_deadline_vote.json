@@ -1,0 +1,43 @@
+[
+  {
+    "name": "reaching the threshold closes the vote before the deadline",
+    "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}, {"id": "U2", "name": "ben", "roles": ["Community member"]}]},
+    "events": [
+      {"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk deadline", "timestamp": "1"}},
+      {"type": "vote_cast", "actor_id": "U1", "at": 1, "data": {"vote": 0, "value": "approve"}},
+      {"type": "vote_cast", "actor_id": "U2", "at": 2, "data": {"vote": 0, "value": "approve"}}
+    ],
+    "time_limit": 5,
+    "assertions": [
+      {"type": "run_status", "expected": {"run": 0, "status": "completed"}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "outcome", "value": "approve"}},
+      {"type": "message_posted", "expected": {"channel_id": "C1", "contains": "Closed by threshold. Result: approve"}},
+      {"type": "store_equals", "expected": {"key": "deadline_votes_closed", "value": 1}}
+    ]
+  },
+  {
+    "name": "nobody votes, so the deadline closes it with no quorum",
+    "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}]},
+    "events": [{"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk deadline", "timestamp": "1"}}],
+    "time_limit": 40,
+    "assertions": [
+      {"type": "run_status", "expected": {"run": 0, "status": "completed"}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "outcome", "value": "no_quorum"}},
+      {"type": "message_posted", "expected": {"channel_id": "C1", "contains": "no quorum"}}
+    ]
+  },
+  {
+    "name": "one ballot is below the threshold, so the deadline decides it",
+    "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}, {"id": "U2", "name": "ben", "roles": ["Community member"]}]},
+    "events": [
+      {"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk deadline", "timestamp": "1"}},
+      {"type": "vote_cast", "actor_id": "U1", "at": 1, "data": {"vote": 0, "value": "reject"}}
+    ],
+    "time_limit": 40,
+    "assertions": [
+      {"type": "run_status", "expected": {"run": 0, "status": "completed"}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "outcome", "value": "reject"}},
+      {"type": "message_posted", "expected": {"channel_id": "C1", "contains": "Closed by deadline. Result: reject"}}
+    ]
+  }
+]

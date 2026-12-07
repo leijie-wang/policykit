@@ -61,13 +61,18 @@ class LocalDemoAdapter(script_runtime.PlatformAdapter):
     def __init__(self):
         self.messages = []
         self.actions = []
+        self.channels = []
 
     @classmethod
     def action_classes(cls):
         return script_runtime.SlackPlatformAdapter.action_classes()
 
     def get_channels(self):
-        return [SimpleNamespace(id="C_GENERAL", name="general"), SimpleNamespace(id="C_REPORTS", name="reports")]
+        made = [SimpleNamespace(id=c["id"], name=c["name"]) for c in self.channels]
+        return [
+            SimpleNamespace(id="C_GENERAL", name="general"),
+            SimpleNamespace(id="C_REPORTS", name="reports"),
+        ] + made
 
     def get_user(self, user_id):
         return SimpleNamespace(id=user_id, roles=["Community member"])
@@ -79,6 +84,11 @@ class LocalDemoAdapter(script_runtime.PlatformAdapter):
         timestamp = str(timezone.now().timestamp())
         self.messages.append({"channel": target_id, "text": text, "timestamp": timestamp})
         return timestamp
+
+    def create_channel(self, name, members=(), private=True):
+        channel = {"id": f"C_{name.upper()}", "name": name}
+        self.channels.append({**channel, "private": private, "members": list(members)})
+        return channel
 
     def execute_action(self, action):
         self.actions.append({"type": action.action_type, "parameters": {

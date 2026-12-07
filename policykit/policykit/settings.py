@@ -276,6 +276,17 @@ LOG_LEVEL = DEFAULT_LOG_LEVEL_FOR_TESTS if TESTING else DEFAULT_LOG_LEVEL
 
 # Maximum number of log records to keep
 DB_MAX_LOGS_TO_KEEP = 5000
+# Automatic engine diagnostics are debugging output, kept per policy so that
+# one chatty policy cannot push another policy's failure out of the window.
+DIAGNOSTICS_TO_KEEP_PER_POLICY = int(
+    os.environ.get("POLICYKIT_DIAGNOSTICS_PER_POLICY", 500)
+)
+# Report subscriptions that were one condition short of firing. This is the
+# answer to "my policy did nothing", and it costs one grouped query per
+# occurrence; a deployment under load can turn it off.
+POLICYKIT_RECORD_NEAR_MISSES = (
+    os.environ.get("POLICYKIT_RECORD_NEAR_MISSES", "1") == "1"
+)
 
 LOGGING = {
     'version': 1,
@@ -338,6 +349,11 @@ CELERY_BEAT_SCHEDULE = {
     #     "task": "integrations.discourse.tasks.discourse_listener_actions",
     #     "schedule": CELERY_BEAT_FREQUENCY,
     # },
+    # Bound the size of automatic engine diagnostics
+    "trim-policy-diagnostics-beat": {
+        "task": "policyengine.tasks.trim_diagnostics",
+        "schedule": CELERY_BEAT_FREQUENCY,
+    },
     # Fire due ctx.schedule() callbacks from script policies
     "scheduled-callbacks-beat": {
         "task": "policyengine.tasks.fire_due_scheduled_callbacks",

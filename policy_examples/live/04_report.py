@@ -32,8 +32,16 @@ def begin(event, ctx):
     run.state.set(key="reporter", value=event.actor_id)
     run.state.set(key="channel", value=event.data["channel_id"])
     # Policy-wide history: what this policy tracks across all its runs.
+    # One entry holding a field per member, not a key per member: the whole
+    # history reads in one get(), and append() does the read and the write
+    # under one lock so two simultaneous reports cannot lose one of them.
     ctx.store.increment(key="reports_total")
-    ctx.store.increment(key="reports_by:" + event.actor_id)
+    ctx.store.append(
+        key="reports_filed",
+        field=event.actor_id,
+        value={"text": text[len("report:"):].strip()[:200]},
+        limit=20,
+    )
     # Only messages in this report's thread reach this run.
     run.on(
         event_type="slack.message",
@@ -61,10 +69,10 @@ def reply(event, ctx):
     if text == str(ctx.config.get("close_word", "resolved")).lower():
         ctx.run.state.set(key="outcome", value="resolved")
         reporter = ctx.run.state.get(key="reporter")
+        history = ctx.store.get(key="reports_filed", default={})
         ctx.post_message(
             target_id=ctx.run.state.get(key="channel"),
             text=f"Report closed after {replies} repl(ies). "
-            f"Total reports from this person: "
-            f"{ctx.store.get(key='reports_by:' + reporter)}",
+            f"Total reports from this person: {len(history.get(reporter, []))}",
         )
         ctx.run.complete()

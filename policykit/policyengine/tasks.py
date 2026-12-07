@@ -24,6 +24,14 @@ def clean_up_logs():
 
 
 @shared_task
+def trim_diagnostics():
+    from django.conf import settings
+    from policyengine import diagnostics
+
+    return diagnostics.trim(settings.DIAGNOSTICS_TO_KEEP_PER_POLICY)
+
+
+@shared_task
 def fire_due_scheduled_callbacks(now=None, platform=None):
     """Timers are claimed once; paused/ended runs cannot execute scheduled work."""
     from django.utils import timezone

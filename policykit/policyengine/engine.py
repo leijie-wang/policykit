@@ -1,14 +1,16 @@
 """Route occurrences to subscriptions. A script chooses whether to start a run."""
 import logging
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
-from policyengine import events
+from policyengine import events, diagnostics
 from policyengine.models import (
     Policy,
     PolicyEvent,
     PolicyRun,
     EventDelivery,
     EventSubscription,
+    PolicyDiagnostic,
     GovernableAction,
     ExecutedActionTriggerAction,
     WebhookTriggerAction,
@@ -91,9 +93,24 @@ def deliver_event(event, adapter=None, policy=None, raise_errors=False):
     from policyengine.runtime_context import PolicyRuntimeContext
 
     names = []
+    # A subscription the index pruned for one wrong equality never reaches the
+    # loop below, so ask for those separately. This is the "why did nothing
+    # happen" case, and it is the only reason the engine looks at rejected
+    # subscriptions at all.
+    if getattr(settings, "POLICYKIT_RECORD_NEAR_MISSES", True):
+        for subscription in events.near_misses(event, policy=policy):
+            diagnostics.record_near_miss(
+                subscription, event, events.failures(event, subscription.conditions)
+            )
     # Snapshot: a subscription created by this occurrence begins with the next one.
     for subscription in list(events.candidates(event, policy=policy)):
-        if not events.matches(event, subscription.conditions):
+        unmet = events.failures(event, subscription.conditions)
+        if unmet:
+            # Not an error -- most subscriptions are meant to ignore most
+            # events. Recorded only when it was one condition away, which is
+            # the authoring mistake that otherwise looks like silence.
+            if getattr(settings, "POLICYKIT_RECORD_NEAR_MISSES", True):
+                diagnostics.record_near_miss(subscription, event, unmet)
             continue
         scope = event.data.get("scope", "platform")
         # Governance scope restricts requested operations. A constitutional run
@@ -134,8 +151,9 @@ def deliver_event(event, adapter=None, policy=None, raise_errors=False):
                     request=request,
                 )
                 # Commit the claim even if script state rolls back on failure.
+                clock = diagnostics.timed()
                 try:
-                    with transaction.atomic():
+                    with transaction.atomic(), clock:
                         execute_policy_script(
                             subscription.revision.script_code,
                             subscription.handler,
@@ -144,7 +162,23 @@ def deliver_event(event, adapter=None, policy=None, raise_errors=False):
                         )
                 except Exception as exc:
                     delivery.status = "error"
-                    delivery.error = f"{type(exc).__name__}: {exc}"
+                    delivery.error = diagnostics.describe(exc)
+                    # Written before anything else can go wrong, and outside
+                    # the rolled-back script transaction, so the reason for
+                    # the failure survives the failure.
+                    diagnostics.record(
+                        owner,
+                        PolicyDiagnostic.EVENT,
+                        status=PolicyDiagnostic.ERROR,
+                        handler=subscription.handler,
+                        revision=subscription.revision,
+                        run=subscription.run,
+                        event=event,
+                        exc=exc,
+                        script_code=subscription.revision.script_code,
+                        duration_ms=clock.ms,
+                        detail={"event_type": event.event_type, "mode": event.mode},
+                    )
                     if subscription.run_id:
                         PolicyRun.objects.filter(pk=subscription.run_id).update(
                             status="error", error=delivery.error
@@ -159,6 +193,17 @@ def deliver_event(event, adapter=None, policy=None, raise_errors=False):
                         request.save(update_fields=["error"])
                 else:
                     delivery.status = "completed"
+                    diagnostics.record(
+                        owner,
+                        PolicyDiagnostic.EVENT,
+                        status=PolicyDiagnostic.OK,
+                        handler=subscription.handler,
+                        revision=subscription.revision,
+                        run=subscription.run,
+                        event=event,
+                        duration_ms=clock.ms,
+                        detail={"event_type": event.event_type, "mode": event.mode},
+                    )
                 delivery.finished_at = timezone.now()
                 delivery.save(update_fields=["status", "error", "finished_at"])
                 names.append(subscription.handler)

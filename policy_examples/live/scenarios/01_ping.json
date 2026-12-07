@@ -1,0 +1,36 @@
+[
+  {
+    "name": "pk ping answers and counts",
+    "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}]},
+    "events": [
+      {"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk ping", "timestamp": "1"}},
+      {"type": "message_posted", "actor_id": "U1", "at": 1, "data": {"channel_id": "C1", "text": "PK Ping", "timestamp": "2"}}
+    ],
+    "time_limit": 2,
+    "assertions": [
+      {"type": "store_equals", "expected": {"key": "pings", "value": 2}},
+      {"type": "message_posted", "expected": {"channel_id": "C1", "contains": "pong (2)"}},
+      {"type": "run_count", "expected": {"count": 0}}
+    ]
+  },
+  {
+    "name": "an unrelated message reaches no policy",
+    "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}]},
+    "events": [{"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "ping me later", "timestamp": "1"}}],
+    "time_limit": 1,
+    "assertions": [
+      {"type": "store_equals", "expected": {"key": "pings", "value": null}},
+      {"type": "message_count", "expected": {"channel_id": "C1", "contains": "", "count": 0}}
+    ]
+  },
+  {
+    "name": "pk pinged is prefix-matched by the filter but refused by the handler",
+    "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}]},
+    "events": [{"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "pk pinged you", "timestamp": "1"}}],
+    "time_limit": 1,
+    "assertions": [
+      {"type": "store_equals", "expected": {"key": "pings", "value": null}},
+      {"type": "message_count", "expected": {"channel_id": "C1", "contains": "pong", "count": 0}}
+    ]
+  }
+]

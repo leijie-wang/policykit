@@ -16,6 +16,7 @@ def default_capabilities():
         "schedule",
         "platform.read",
         "platform.post_message",
+        "platform.create_channel",
         "voting",
     ]
 
@@ -169,3 +170,52 @@ class EventDelivery(models.Model):
 
     class Meta:
         unique_together = ("event", "subscription")
+
+
+class PolicyDiagnostic(models.Model):
+    """One automatic record of the engine trying to run script code.
+
+    The engine writes these, not the script. A policy author who logs nothing
+    still gets, for every handler call: which revision ran, which handler,
+    what triggered it, how long it took, and -- when it raised -- a traceback
+    narrowed to the policy's own lines with the source text of each one.
+
+    This exists so a failure is *readable*, not so failures are prevented. The
+    coding agent that wrote the script is expected to get things wrong on the
+    first attempt; what it needs is the same information a developer would
+    read off a stack trace, available through a query rather than by tailing a
+    log file on the server.
+
+    SKIPPED rows are the other half: a subscription the database kept as a
+    candidate but whose conditions the event missed by exactly one field. That
+    is the single most common authoring mistake (a filter that is one key, one
+    prefix or one type away from the payload) and the one a bare "nothing
+    happened" tells you least about.
+    """
+
+    OK, ERROR, SKIPPED = "ok", "error", "skipped"
+    EVENT, CALLBACK, INSTALL, MATCH = "event", "callback", "install", "match"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    policy = models.ForeignKey("Policy", models.CASCADE, related_name="diagnostics")
+    revision = models.ForeignKey(PolicyRevision, models.SET_NULL, null=True)
+    run = models.ForeignKey(PolicyRun, models.SET_NULL, null=True, related_name="diagnostics")
+    event = models.ForeignKey(PolicyEvent, models.SET_NULL, null=True)
+    phase = models.CharField(max_length=20)
+    handler = models.CharField(max_length=255, blank=True)
+    status = models.CharField(max_length=20)
+    error = models.TextField(blank=True)
+    # Traceback frames from the policy script only; the engine's own frames are
+    # noise to whoever has to fix the script.
+    traceback = models.TextField(blank=True)
+    # [{"line": 42, "text": "ctx.post_message(...)", "function": "on_message"}]
+    source = models.JSONField(default=list)
+    duration_ms = models.PositiveIntegerField(null=True)
+    detail = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["policy", "-created_at"]),
+            models.Index(fields=["status", "-created_at"]),
+        ]

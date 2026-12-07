@@ -123,6 +123,46 @@ def health(request):
     return Response(capabilities())
 
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def diagnostics(request):
+    """What the engine recorded about this community's policies running.
+
+    The point of this endpoint is that an agent which wrote a policy can read
+    back why it did not work -- the traceback through its own lines, or the
+    one filter condition the event missed -- instead of being told to "review
+    setup(ctx)". Scoped to the caller's community, like every other view here.
+    """
+    from policyengine import diagnostics as records
+    from policyengine.models import Policy
+
+    community = get_user(request).community.community
+    policy = None
+    if request.query_params.get("policy"):
+        policy = get_object_or_404(
+            Policy, pk=request.query_params["policy"], community=community
+        )
+    try:
+        limit = min(200, max(1, int(request.query_params.get("limit", 50))))
+    except (TypeError, ValueError):
+        raise ValidationError("limit must be a number")
+    status = request.query_params.get("status") or None
+    if status and status not in ("ok", "error", "skipped"):
+        raise ValidationError("status is one of ok, error, skipped")
+    phase = request.query_params.get("phase") or None
+    if phase and phase not in ("event", "callback", "install", "match"):
+        raise ValidationError("phase is one of event, callback, install, match")
+    return Response(
+        records.report(
+            policy=policy,
+            community=None if policy else community,
+            status=status,
+            phase=phase,
+            limit=limit,
+        )
+    )
+
+
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
 @transaction.atomic
@@ -255,6 +295,7 @@ def install(request, run_id):
     from coding_agent.installation import InstallationAdapter
     from policyengine.capabilities import requested_capabilities
 
+    policy = None
     try:
         with transaction.atomic():
             policy = Policy.objects.create(
@@ -283,8 +324,28 @@ def install(request, run_id):
             run.installed_at = timezone.now()
             run.save(update_fields=["installed_policy", "installed_at", "updated_at"])
     except Exception as exc:
+        # install_script_policy records the failure before re-raising. Read it
+        # while the savepoint data is still visible: this whole view is one
+        # transaction, so the row goes away with the rolled-back policy, but
+        # the dict handed to the agent does not.
+        from policyengine import diagnostics as records
+        from policyengine.models import PolicyDiagnostic
+
+        recorded = (
+            PolicyDiagnostic.objects.filter(
+                policy=policy, phase=PolicyDiagnostic.INSTALL
+            )
+            .order_by("-created_at")
+            .first()
+            if policy and policy.pk
+            else None
+        )
         raise ValidationError(
-            "The script could not be installed. No active policy was saved; review setup(ctx) and the integration"
+            {
+                "detail": "The script could not be installed. No active policy was saved.",
+                "error": records.describe(exc),
+                "diagnostic": records.as_dict(recorded) if recorded else None,
+            }
         ) from exc
     return Response(
         {

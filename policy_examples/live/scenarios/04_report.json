@@ -1,0 +1,35 @@
+[
+  {
+    "name": "a report opens a run, and the close word in its thread ends it",
+    "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}]},
+    "events": [
+      {"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "report: the link in #general", "timestamp": "10"}},
+      {"type": "message_posted", "actor_id": "U1", "at": 1, "data": {"channel_id": "C1", "text": "it is still there", "thread_id": "10", "timestamp": "11"}},
+      {"type": "message_posted", "actor_id": "U1", "at": 2, "data": {"channel_id": "C1", "text": "resolved", "thread_id": "10", "timestamp": "12"}}
+    ],
+    "time_limit": 3,
+    "assertions": [
+      {"type": "run_count", "expected": {"count": 1}},
+      {"type": "run_status", "expected": {"run": 0, "status": "completed"}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "report", "value": "the link in #general"}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "replies", "value": 2}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "outcome", "value": "resolved"}},
+      {"type": "store_equals", "expected": {"key": "reports_total", "value": 1}},
+      {"type": "store_equals", "expected": {"key": "reports_filed", "value": {"U1": [{"text": "the link in #general"}]}}},
+      {"type": "message_posted", "expected": {"channel_id": "C1", "contains": "Report closed after 2 repl(ies). Total reports from this person: 1"}}
+    ]
+  },
+  {
+    "name": "a reply in a different thread belongs to no run",
+    "community_setup": {"channels": [{"id": "C1", "name": "hello"}], "users": [{"id": "U1", "name": "ana", "roles": ["Community member"]}]},
+    "events": [
+      {"type": "message_posted", "actor_id": "U1", "at": 0, "data": {"channel_id": "C1", "text": "report: something", "timestamp": "20"}},
+      {"type": "message_posted", "actor_id": "U1", "at": 1, "data": {"channel_id": "C1", "text": "resolved", "thread_id": "99", "timestamp": "21"}}
+    ],
+    "time_limit": 2,
+    "assertions": [
+      {"type": "run_status", "expected": {"run": 0, "status": "active"}},
+      {"type": "run_state_equals", "expected": {"run": 0, "key": "replies", "value": null}}
+    ]
+  }
+]

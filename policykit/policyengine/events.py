@@ -109,41 +109,81 @@ def event_root(event):
 
 def matches(event, conditions):
     """The single source of truth for filter semantics."""
+    # One failed field is enough to reject, so stop there: routing runs on
+    # every occurrence and must not pay for an explanation nobody reads.
+    return not failures(event, conditions, limit=1)
+
+
+def failures(event, conditions, limit=None):
+    """Every condition the event does not satisfy, as readable reports.
+
+    `matches` is this function asking for the first failure. Diagnostics is
+    this function asking for all of them, so that "the policy did not run"
+    can be answered with the field, the operator, what the filter wanted and
+    what the event actually carried.
+    """
     root = event_root(event)
+    found_failures = []
+
+    def reject(field, operator, expected, found, value):
+        found_failures.append(
+            {
+                "field": field,
+                "operator": operator,
+                "expected": expected,
+                "actual": value if found else None,
+                "present": found,
+            }
+        )
+        return limit is not None and len(found_failures) >= limit
+
     for field, expected in conditions.items():
         found, value = resolve(root, field)
         if not isinstance(expected, dict):
-            if not found or not same(value, expected):
-                return False
+            if (not found or not same(value, expected)) and reject(
+                field, "equals", expected, found, value
+            ):
+                break
             continue
         operator, operand = next(iter(expected.items()))
         if operator == "exists":
-            if found is not operand:
-                return False
+            if found is not operand and reject(
+                field, operator, operand, found, value
+            ):
+                break
         elif not found:
             # Every other operator needs a value to talk about.
-            return False
+            if reject(field, operator, operand, found, value):
+                break
         elif operator == "in":
-            if not any(same(value, v) for v in operand):
-                return False
+            if not any(same(value, v) for v in operand) and reject(
+                field, operator, operand, found, value
+            ):
+                break
         elif operator == "not":
             values = operand if isinstance(operand, list) else [operand]
-            if any(same(value, v) for v in values):
-                return False
+            if any(same(value, v) for v in values) and reject(
+                field, operator, operand, found, value
+            ):
+                break
         elif operator in TEXT_OPERATORS:
             if not isinstance(value, str):
-                return False
-            subject, operand = (
+                if reject(field, operator, operand, found, value):
+                    break
+                continue
+            subject, wanted = (
                 (value.casefold(), operand.casefold())
                 if operator.startswith("i")
                 else (value, operand)
             )
-            if operator in ("prefix", "iprefix"):
-                if not subject.startswith(operand):
-                    return False
-            elif operand not in subject:
-                return False
-    return True
+            ok = (
+                subject.startswith(wanted)
+                if operator in ("prefix", "iprefix")
+                else wanted in subject
+            )
+            if not ok and reject(field, operator, operand, found, value):
+                break
+    return found_failures
 
 
 def encode(value):
@@ -244,18 +284,57 @@ def candidates(event, policy=None):
     if policy:
         rows = rows.filter(policy=policy)
 
-    satisfied = Q(pk__in=[])
-    for field, text in event_pairs(event):
-        satisfied |= Q(field=field, value=text)
-    unsatisfied = SubscriptionFilter.objects.filter(
-        subscription__policy__community=event.community,
-        subscription__event_type__in=[event.event_type, "*"],
-    ).exclude(satisfied)
-    rows = rows.exclude(exact_filters__in=unsatisfied)
+    rows = rows.exclude(exact_filters__in=unsatisfied_filters(event))
 
     return rows.select_related("policy", "revision", "run", "run__request").order_by(
         "created_at", "pk"
     )
+
+
+def unsatisfied_filters(event):
+    """Indexed equalities this event does not satisfy, as a queryset."""
+    satisfied = Q(pk__in=[])
+    for field, text in event_pairs(event):
+        satisfied |= Q(field=field, value=text)
+    return SubscriptionFilter.objects.filter(
+        subscription__policy__community=event.community,
+        subscription__event_type__in=[event.event_type, "*"],
+    ).exclude(satisfied)
+
+
+def near_misses(event, policy=None):
+    """Subscriptions the index pruned for exactly one wrong indexed equality.
+
+    Pruning in SQL is what keeps routing cheap, but it also makes the most
+    ordinary authoring mistake invisible: a channel id, a vote id or a text
+    value that is one character or one type away from the payload never
+    becomes a candidate, so nothing in the delivery path ever sees it. This
+    asks the same pruning data the opposite question -- which subscriptions
+    were one condition short -- and costs one grouped query per occurrence.
+
+    Several wrong equalities means a subscription for somewhere else entirely,
+    which is not a mistake and is not reported.
+    """
+    from django.db.models import Count
+
+    missed = (
+        unsatisfied_filters(event)
+        .values("subscription_id")
+        .annotate(wrong=Count("pk"))
+        .filter(wrong=1)
+        .values_list("subscription_id", flat=True)
+    )
+    rows = EventSubscription.objects.filter(
+        pk__in=list(missed),
+        policy__community=event.community,
+        policy__is_active=True,
+        policy__initialized=True,
+        active=True,
+        event_type__in=[event.event_type, "*"],
+    ).filter(Q(run__isnull=True) | Q(run__status="active"))
+    if policy:
+        rows = rows.filter(policy=policy)
+    return rows.select_related("policy", "revision", "run")
 
 
 def public_event(event):

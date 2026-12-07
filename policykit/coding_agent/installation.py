@@ -25,6 +25,12 @@ class InstallationAdapter(PlatformAdapter):
     def post_message(self, target_id, text):
         raise PolicyScriptError("Put messaging in an event handler, not setup(ctx)")
 
+    def create_channel(self, name, members=(), private=True):
+        raise PolicyScriptError(
+            "Open channels in an event handler, not setup(ctx): installation runs "
+            "on every reinstall and would leave a new channel behind each time"
+        )
+
     def execute_action(self, action):
         raise PolicyScriptError(
             "Put platform actions in an event handler, not setup(ctx)"

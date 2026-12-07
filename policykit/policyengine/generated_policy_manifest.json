@@ -103,6 +103,7 @@
   ],
   "routing": "where filters on actor_id/mode/platform_id/data.<field>, one operator per field: a scalar for equality, {'in': [...]}, {'not': value or [values]}, {'prefix': text}, {'contains': text}, {'exists': bool}. Text comparison is case-sensitive. Use {'data.bot_id': {'exists': False}} to ignore the bot's own messages. No regex or numeric comparison: anything else stays in the handler. Run listeners bind ctx.run.",
   "platform": "slack",
+  "diagnostics": "The engine records every attempt to run this script -- install, event handler and timer -- with the traceback through the script's own lines, and records any subscription that was one filter condition away from firing. Read them with GET agent/diagnostics or `manage.py policy_diagnostics --failures`. A rehearsal report carries the same records as scenario.diagnostics and scenario.near_misses. Do not add logging to make a failure visible; ctx.log() is for what only the policy knows.",
   "ctx_methods": [
     {
       "name": "ctx.approve",
@@ -113,6 +114,11 @@
       "name": "ctx.cancel_timer",
       "signature": "ctx.cancel_timer(timer_id)",
       "description": ""
+    },
+    {
+      "name": "ctx.create_channel",
+      "signature": "ctx.create_channel(name, members=(), private=True)",
+      "description": "Open a channel for this process and return {\"id\", \"name\"}. Private by default: a policy that opens a channel is almost always doing it to keep a case off the main channel, so the safe default is the quiet one. `members` are invited after creation, and a member the platform refuses is reported rather than silently dropped."
     },
     {
       "name": "ctx.execute_action",
@@ -180,6 +186,11 @@
       "description": "One durable callback; it receives ctx last, with the same run and revision."
     },
     {
+      "name": "ctx.store.append",
+      "signature": "ctx.store.append(key, value, field=None, limit=None)",
+      "description": "Add one entry to a list, under the same lock as the read. `field` appends to the list at one field of a dict-valued key, which is the \"history per member\" shape; `limit` keeps only the most recent entries, because a per-member history that is never trimmed is an unbounded row in the database."
+    },
+    {
       "name": "ctx.store.get",
       "signature": "ctx.store.get(key, default=None)",
       "description": ""
@@ -213,6 +224,11 @@
       "name": "ctx.store.setdefault",
       "signature": "ctx.store.setdefault(key, default=None)",
       "description": ""
+    },
+    {
+      "name": "ctx.store.update",
+      "signature": "ctx.store.update(key, field, value)",
+      "description": "Set one field of a dict-valued key, reading and writing under one lock. Without this, a policy that keeps \"a record per member\" in one entry has to read the dict, change it and write it back, and two reports arriving together lose one of the two writes. The alternative shape -- one state key per member -- avoids the race but spreads one concept over as many keys as the community has members."
     }
   ],
   "event_attributes": [

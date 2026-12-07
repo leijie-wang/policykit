@@ -9,6 +9,7 @@ urlpatterns = [
     path("authoring/resolve-field", authoring.resolve_field),
     path("authoring/generate", authoring.generate),
     path("health", views.health),
+    path("diagnostics", views.diagnostics),
     path("examples", views.examples),
     path("runs", views.runs),
     path("runs/<uuid:run_id>", views.detail),

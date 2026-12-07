@@ -284,6 +284,24 @@ class PolicyRuntimeContext:
         self._effect("platform.post_message")
         return self._platform.post_message(target_id, text)
 
+    def create_channel(self, name, members=(), private=True):
+        """Open a channel for this process and return {"id", "name"}.
+
+        Private by default: a policy that opens a channel is almost always
+        doing it to keep a case off the main channel, so the safe default is
+        the quiet one. `members` are invited after creation, and a member the
+        platform refuses is reported rather than silently dropped.
+        """
+        self._effect("platform.create_channel")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("A channel needs a name")
+        people = [members] if isinstance(members, str) else list(members or [])
+        return json_copy(
+            self._platform.create_channel(
+                name.strip(), members=people, private=bool(private)
+            )
+        )
+
     def execute_action(self, action_type, **params):
         """Execute an explicitly granted operation. Does not decide the incoming event."""
         self._effect(f"action:{action_type}")

@@ -370,6 +370,11 @@ def unsatisfied_filters(event):
     for field, text in event_pairs(event):
         satisfied |= Q(field=field, value=text)
     return SubscriptionFilter.objects.filter(
+        # Retired subscriptions keep their filter rows, and every reinstall
+        # retires another generation of them, so without this the set scanned
+        # here grows forever while the set it prunes does not: on the live
+        # workspace it was 146 rows for 14 that could still match anything.
+        subscription__active=True,
         subscription__policy__community=event.community,
         subscription__event_type__in=[event.event_type, "*"],
     ).exclude(satisfied)

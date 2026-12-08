@@ -19,13 +19,6 @@ class EvaluationLog(models.Model):
     community = models.ForeignKey(
         Community, blank=True, null=True, on_delete=models.SET_NULL
     )
-    legacy_proposal = models.ForeignKey(
-        "policyengine.Proposal",
-        blank=True,
-        null=True,
-        on_delete=models.SET_NULL,
-        db_column="proposal_id",
-    )
     run = models.ForeignKey(
         "policyengine.PolicyRun", blank=True, null=True, on_delete=models.SET_NULL
     )
@@ -53,13 +46,9 @@ class EvaluationLog(models.Model):
     def action(self):
         if self.event_id and self.event.action_id:
             return self.event.action
-        if self.legacy_proposal_id:
-            return self.legacy_proposal.action
         return self.action_str
 
     def policy(self):
         if self.run_id:
             return self.run.policy
-        if self.legacy_proposal_id:
-            return self.legacy_proposal.policy
         return self.policy_str

@@ -14,7 +14,6 @@ polls, and the script determines their outcomes. Integration-specific features
 need not be generalized across all platforms.
 
 The old proposal vote helpers, typed ballot writers and pollers are retired.
-Historical tables live only under `policyengine/history/`; scripts cannot access
-them. A new provider must use the current feature contract rather than the
-historical Proposal model. Discord integration development remains separate from
+Their tables are gone. A new provider implements the current feature contract
+(`VotingProvider.open`/`update`); there is no historical model to consult. Discord integration development remains separate from
 this cleanup; no stashed integration work was applied.

@@ -479,7 +479,6 @@ class PolicyRuntimeContext:
             event=self._event,
             run_at=self.now() + datetime.timedelta(seconds=delay),
             function_name=name,
-            args=[],
         )
         self.scheduled_rows.append(row)
         return str(row.pk)

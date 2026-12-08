@@ -15,7 +15,6 @@ from coding_agent.authoring.tests import STATE
 from integrations.slack.models import SlackCommunity, SlackUser
 from integrations.slack.handlers import slack_event_receiver
 from policyengine.models import Policy, EventDelivery
-from policyengine.history.models import Proposal
 from webapi.demo import TEAM_ID, USERNAME, LocalDemoAdapter
 from webapi.models import PolicyAuthoringState
 
@@ -130,7 +129,6 @@ class ConnectedPipelineTests(TestCase):
         self.assertEqual(len(adapter.messages), 1)
         self.assertEqual(adapter.messages[0]["text"], "Report received. Thank you.")
         self.assertEqual(EventDelivery.objects.get(subscription__policy=policy).status, "completed")
-        self.assertFalse(Proposal.objects.exists())
 
     def test_failed_foreign_stale_and_modified_artifacts_cannot_install(self):
         for change in (
@@ -172,10 +170,9 @@ class ConnectedPipelineTests(TestCase):
         self.assertEqual(policy.scheduled_callbacks.count(), 1)
         self.assertFalse(policy.subscriptions.exists())
 
-    def test_unsubscribed_slack_events_are_acknowledged_without_proposals(self):
+    def test_unsubscribed_slack_events_are_acknowledged_without_delivery(self):
         Policy.objects.all().update(is_active=False)
         member = SlackUser.objects.get(username="demo-alex")
-        before = Proposal.objects.count()
         slack_event_receiver(
             sender=None,
             instance=SimpleNamespace(
@@ -186,7 +183,8 @@ class ConnectedPipelineTests(TestCase):
             data={"text": "hello", "channel": "C_GENERAL", "ts": "100.2"},
             initiator={"user_id": member.username},
         )
-        self.assertEqual(Proposal.objects.count(), before)
+        # Nothing was listening, so no policy was entered for this event.
+        self.assertFalse(EventDelivery.objects.filter(event__data__text="hello").exists())
 
     def test_install_requires_admin_csrf_confirmation_and_rolls_back_failed_setup(self):
         run = self.saved_run()

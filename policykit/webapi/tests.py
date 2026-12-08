@@ -6,7 +6,6 @@ from django.test import Client, TestCase, override_settings
 
 from integrations.slack.models import SlackCommunity, SlackUser
 from policyengine.models import CommunityRole, Policy, PolicyRun
-from policyengine.history.models import Proposal
 from policyengine.state import StateStore
 from webapi.demo import TEAM_ID, USERNAME
 
@@ -27,7 +26,6 @@ class WebApiTests(TestCase):
         ids = list(Policy.objects.values_list("pk", flat=True))
         call_command("seed_local_demo", verbosity=0)
         self.assertEqual(Policy.objects.count(), 3)
-        self.assertEqual(Proposal.objects.count(), 0)
         self.assertEqual(PolicyRun.objects.count(), 1)
         self.assertEqual(list(Policy.objects.values_list("pk", flat=True)), ids)
 

@@ -116,7 +116,6 @@ class RedditCommunity(CommunityPlatform):
                                   'community_revert',
                                   'community_origin',
                                   'data',
-                                  'legacy_data_store',
                                   'vote_post_id',
                                   'name'
                                   ]:

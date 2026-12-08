@@ -166,7 +166,6 @@ class ProposalFlowTests(ScriptRuntimeTestCase):
         # saved arguments to go stale -- the callback re-reads its proposal
         # from the event's own message timestamp.
         self.assertEqual(row.function_name, "evaluate_proposal_vote")
-        self.assertEqual(row.args, [])
         self.assertIsNotNone(row.event_id)
         self.assertIsNone(row.fired_at)
         delay = row.run_at - timezone.now()
@@ -254,7 +253,6 @@ class ProposalFlowTests(ScriptRuntimeTestCase):
         self.policy.save()
         row = self.install_and_propose()
         row.function_name = "broken"
-        row.args = []
         row.save()
 
         result = fire_due_scheduled_callbacks(
@@ -347,7 +345,6 @@ class ScheduleContractTests(ScriptRuntimeTestCase):
         self.schedule_with(body)
         row = ScheduledCallback.objects.latest("pk")
         self.assertEqual(row.function_name, "tally")
-        self.assertEqual(row.args, [])
 
     def test_a_handler_with_the_wrong_signature_is_rejected_at_registration(self):
         """Arity is checked where the mistake is, not two days later."""

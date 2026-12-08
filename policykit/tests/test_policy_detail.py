@@ -2,7 +2,6 @@ from tests.utils import installed_decision_policy
 from django.test import TestCase
 
 from policyengine.models import Policy, ActionRequest
-from policyengine.history.models import Proposal
 from tests.utils import ALL_ACTIONS_PASS, create_slack_community_and_user
 
 
@@ -23,7 +22,6 @@ class PolicyDetailTests(TestCase):
         self.assertNotContains(response, "confidential case text")
         self.assertContains(response, "ctx.approve()")
         self.assertEqual(response.json()["runtime"], "policykit-script-v2")
-        self.assertEqual(Proposal.objects.count(), 0)
         self.assertEqual(Policy.objects.count(), 1)
 
     def test_generated_code_is_returned_as_json_and_not_executed(self):

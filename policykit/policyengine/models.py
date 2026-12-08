@@ -406,9 +406,6 @@ class BaseAction(PolymorphicModel):
     kind = None
     """Kind of action. One of 'platform' or 'constitution' or 'trigger'. Do not override."""
 
-    # Read-only compatibility link for records created by the retired runtime.
-    legacy_data_store = models.OneToOneField("policyengine.DataStore", models.CASCADE, null=True, blank=True, db_column="data_store_id")
-
     def __str__(self):
         return self._meta.verbose_name.title()
 
@@ -651,16 +648,6 @@ class Policy(models.Model):
         return f"{self.kind.capitalize()} Policy: {self.name}"
 
 
-class PolicyMigrationArchive(models.Model):
-    """Source snapshots from the retired staged runtime; never executed."""
-    source_model = models.CharField(max_length=100)
-    source_pk = models.PositiveIntegerField()
-    data = models.JSONField(default=dict)
-
-    class Meta:
-        unique_together = ('source_model', 'source_pk')
-
-
 class StateEntry(models.Model):
     """One scoped JSON value, shared storage mechanism for policy and run state."""
     run = models.ForeignKey("PolicyRun", models.CASCADE, null=True, related_name="state_entries")
@@ -698,12 +685,8 @@ class ScheduledCallback(models.Model):
     # in the system can take the same (event, ctx) arguments.
     event = models.ForeignKey("PolicyEvent", models.SET_NULL, null=True)
     cancelled_at = models.DateTimeField(null=True)
-    # Historical callback link; new callbacks use run/request.
-    legacy_proposal = models.ForeignKey("policyengine.Proposal", models.SET_NULL, null=True, blank=True, db_column="proposal_id")
     run_at = models.DateTimeField()
     function_name = models.CharField(max_length=255)
-    # Retained for archived rows only; ctx.schedule() takes no arguments now.
-    args = models.JSONField(default=list)
     fired_at = models.DateTimeField(null=True, blank=True)
     """Set when the poller has claimed and run this row. Null means still due."""
 
@@ -724,7 +707,6 @@ class GovernableActionForm(ModelForm):
     class Meta:
         model = GovernableAction
         exclude = [
-            "legacy_data_store",
             "initiator",
             "community",
             "community_revert",
@@ -772,4 +754,3 @@ from policyengine.runtime_models import (PolicyRevision, PolicyEvent, PolicyRun,
     EventDelivery, SubscriptionFilter, ActionRequest, ActionAuthority, PolicyDiagnostic)
 from policyengine.features import models as _feature_models
 # Historical tables remain registered only for migrations and archive inspection.
-from policyengine.history import models as _history_models

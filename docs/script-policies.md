@@ -371,13 +371,12 @@ An immutable `PolicyRevision` pins code/configuration/grants. `EventSubscription
 rows are the only routing table; `script_runtime.registered_handlers(policy)`
 derives the per-event handler summary from them for display, and is not stored.
 
-Migrations `0032`–`0034` preserve stored values and historical proposals. They rename
-policy store rows to scoped `StateEntry`, archive old installation metadata in
-`PolicyMigrationArchive`, map old trigger policies to platform scope, disable old
-installs, and cancel old pending callbacks/proposals. Existing authoring and agent
-records retain their IDs and relations. Back up before applying to a connected
-installation; inspect old scripts and reinstall explicitly. No live Slack migration
-is performed as part of code review/testing.
+Migration `0046` drops the retired staged runtime's tables outright --
+`Proposal`, `DataStore`, the four typed vote tables and `PolicyMigrationArchive` --
+along with the `legacy_*` columns that pointed at them. Nothing read those rows,
+and keeping them meant every reader of `models.py` met a dead design first. Back
+up before applying to a connected installation; inspect old scripts and reinstall
+explicitly.
 
 Tests use `manage.py test tests webapi coding_agent`; migration coverage creates a
 separate PostgreSQL database. The examples in `policy_examples/live` each ship a
@@ -386,8 +385,6 @@ runs the whole ladder in the sandbox -- no Slack, no credentials -- and prints
 the engine's diagnostics for anything that fails. See [runtime-architecture.md](runtime-architecture.md)
 for lifecycle, dependency boundaries and execution limits.
 
-The proposal cleanup keeps historical table mappings in `policyengine/history/models.py`
-with writes disabled. `Vote`/`Ballot` are optional feature records in
-`policyengine/features/models.py`. Migration `0036` preserves original columns and
-links while naming remaining archive references `legacy_*`; no old ballot data is
-deleted. Current dashboard responses contain `runs` and `action_requests` only.
+`Vote`/`Ballot` are optional feature records in
+`policyengine/features/models.py`, and they are the only ballot tables that exist.
+Current dashboard responses contain `runs` and `action_requests` only.

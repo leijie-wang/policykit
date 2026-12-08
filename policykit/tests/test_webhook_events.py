@@ -5,7 +5,6 @@ from metagov.plugins.slack.models import Slack
 from policyengine import script_runtime
 from integrations.slack.handlers import slack_event_receiver as metagov_event_receiver
 from policyengine.models import Policy, EventDelivery, WebhookTriggerAction, ExecutedActionTriggerAction
-from policyengine.history.models import Proposal
 from integrations.slack.models import SlackPostMessage
 from tests.utils import create_slack_community_and_user
 
@@ -47,7 +46,9 @@ class WebhookScriptTests(TestCase):
             data={"text": "hello"},
             initiator={"is_metagov_bot": True},
         )
-        self.assertFalse(Proposal.objects.exists())
+        # The handler must not have run: no state written, nothing delivered.
+        self.assertFalse(self.policy.store_entries.exists())
+        self.assertFalse(EventDelivery.objects.filter(subscription__policy=self.policy).exists())
 
     def test_executed_action_event_retains_original_fields(self):
         action = SlackPostMessage(

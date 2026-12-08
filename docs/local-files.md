@@ -39,8 +39,7 @@ source before removal. Old environment dependency versions are recorded there;
 installed packages and interpreter caches are not archived.
 
 Legacy Bootstrap, CodeMirror, jQuery, Pika templates, and the backend Node build
-were already removed in earlier restructuring commits. Existing governance
-proposal/datastore/ballot table mappings now live in `policyengine/history/models.py`
-for read-only archive inspection. Their execution helpers, integration vote
-receivers and dashboard lists have been removed. Current voting records live in
+were already removed in earlier restructuring commits. The governance
+proposal/datastore/ballot tables have been dropped along with their execution
+helpers, integration vote receivers and dashboard lists. Current voting records live in
 `policyengine/features/models.py`. Discord WIP remains in its separate Git stash.

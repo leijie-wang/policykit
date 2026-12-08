@@ -3,7 +3,6 @@ from unittest.mock import patch
 from django.test import TestCase
 from policyengine import engine, script_runtime
 from policyengine.models import Policy, ActionAuthority, ActionRequest, EventDelivery, PolicyRun
-from policyengine.history.models import Proposal
 from policyengine.runtime_models import default_capabilities
 from policyengine.state import StateStore
 from policyengine.tasks import fire_due_scheduled_callbacks
@@ -69,7 +68,6 @@ class ScriptEngineTests(TestCase):
             execute.assert_called_once()
         self.assertEqual(request.status, "approved")
         self.assertEqual(StateStore(observer).get("observed"), 1)
-        self.assertFalse(Proposal.objects.exists())
         self.assertFalse(PolicyRun.objects.exists())
 
     def test_request_waits_without_an_authority(self):

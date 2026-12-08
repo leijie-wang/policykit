@@ -80,9 +80,8 @@ Python-stack recovery or claim of exactly-once external effects.
 Slack is the implemented script adapter and voting provider. The current helper
 offers single-choice ballots rendered as Slack buttons, with one replaceable ballot
 per voter. Ranked and emoji-reaction polls are not automatically translated.
-The old proposal, datastore and ballot tables are mapped only in
-`policyengine/history/models.py`, without executable helpers and with writes
-disabled. Current voting records live in `features/models.py`. Legacy integration
+The old proposal, datastore and typed ballot tables are gone (migration `0046`).
+The only voting records are in `features/models.py`. Legacy integration
 vote receivers and polling have been removed; upstream Metagov process classes
 remain for other gateway consumers. The dashboard/API expose runs and action
 requests rather than the retired proposal lists.

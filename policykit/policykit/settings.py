@@ -156,7 +156,6 @@ REDDIT_CLIENT_ID = env("REDDIT_CLIENT_ID", default=None)
 REDDIT_CLIENT_SECRET = env("REDDIT_CLIENT_SECRET", default=None)
 
 ACTSTREAM_SETTINGS = {
-    'MANAGER': 'policyengine.managers.myActionManager',
     'FETCH_RELATIONS': True,
     'USE_PREFETCH': True,
     'USE_JSONFIELD': True,

@@ -4,7 +4,7 @@ This branch replaces Django-rendered product pages and separate React mounts wit
 one React + TypeScript application. It retains Kevin's dashboard, member table,
 activity log and About page, and adds policy review, local replay, community roles,
 platform setup, Kevin's original conversational authoring interface, and scenario tests. The Pika workflow authoring system is
-retired separately; see [Pika retirement](pika-retirement.md).
+retired separately.
 
 ```mermaid
 flowchart LR
@@ -27,7 +27,7 @@ flowchart LR
 | React | Pages, forms, navigation, result display | `frontend/src/App.tsx`, `frontend/src/pages/` |
 | Django | Login, authorization, community records, governed changes, saved agent runs | `policykit/webapi/`, existing `policykit/policyengine/api_views.py` |
 | Coding-agent Django app | Script generation, scenario testing, revision, and saved reports | `policykit/coding_agent/` |
-| Policy runtime | Installed scripts, registrations, proposals, persistent state, callbacks | `policykit/policyengine/script_runtime.py`, `engine.py` |
+| Policy runtime | Installed scripts, subscriptions, runs, persistent state, callbacks | `policykit/policyengine/script_runtime.py`, `engine.py` |
 | Platform integrations | Real community events and platform operations | `policykit/integrations/` |
 
 The browser uses relative `/api/...` requests. Vite proxies these and OAuth
@@ -114,7 +114,7 @@ on 8000, PostgreSQL on 55440, and Redis on 56379, all bound to
 loopback. It starts a governance Celery worker and beat, plus a worker that only
 consumes the `coding_agent` queue. Existing databases and services
 are not used. The demo seed is idempotent and preserves existing script edits,
-policy activation state, proposals and run history.
+policy activation state and run history.
 
 ```sh
 python3 scripts/dev.py status
@@ -130,7 +130,7 @@ stack on the same ports.
 ## Try the two execution paths
 
 1. **Home → Message review:** replay a message containing `spam`, then a
-   normal message. Kevin's runtime records a failed/passed proposal and updates
+   normal message. The policy records the outcome in its own state and updates
    `last_message`. Removal and recovery go through constitution actions.
 2. **Home → Report acknowledgements:** replay `report: an example issue`.
    The local platform adapter records the response and increments saved state.
@@ -224,7 +224,7 @@ With the native stack running:
 
 ```sh
 DJANGO_SETTINGS_MODULE=policykit.local_settings .local/venv/bin/python policykit/manage.py test \
-  tests webapi coding_agent --noinput
+  tests webapi coding_agent constitution --noinput
 
 cd frontend
 npm run build
@@ -235,8 +235,8 @@ npm run test:e2e
 The backend suite covers JSON policy detail,
 community access boundaries, CSRF, role changes, local execution and agent-result
 persistence. Browser tests exercise login/navigation, replay, removal/recovery,
-both real scenario examples, failing scenarios and history across reloads. They
-create local proposals and runs. No paid model calls or live platform actions occur.
+both real scenario examples, failing scenarios and history across reloads. No
+paid model calls or live platform actions occur.
 
 The suite covers the current script-only engine. Live model access and actual
 Slack delivery require separate integration checks; model responses and platform
@@ -331,6 +331,6 @@ The runtime now imports the checked-in `vendor/metagov` source. Native Django an
 Celery entry points select that source without replacing packages in another
 worktree's shared virtual environment. Docker copies it into both build and runtime
 stages; requirements use the local package. See `vendor/metagov/UPSTREAM.md` for the
-pinned origin. Existing proposal records are historical; fresh execution uses policy
-runs and explicit action requests. Read [runtime-architecture.md](runtime-architecture.md)
-before migrating an existing connected database.
+pinned origin. Execution uses policy runs and explicit action
+requests. There is no migration path from a database older than the migration
+squash; see [slack-local.md](slack-local.md) for resetting one.

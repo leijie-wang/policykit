@@ -57,103 +57,31 @@ engine code in memory matches events with the previous filter vocabulary, which
 is how one `pk vote` once got answered by eight policies. `install-live-tests`
 refuses to run against stale services for this reason.
 
-## Current test setup
+## Which checkout serves Slack
 
-Verified November 15, 2026:
-
-- Browser: <https://griffon-rare-gladly.ngrok-free.app/login>
-- Test Slack app: <https://api.slack.com/apps/A04PUT99HR6>
-- OAuth redirect URL: `https://griffon-rare-gladly.ngrok-free.app/auth/slack/callback`
-- Event Subscriptions Request URL: `https://griffon-rare-gladly.ngrok-free.app/api/hooks/slack`
-- Interactivity & Shortcuts Request URL: the same `/api/hooks/slack` URL.
-
-These app/domain values come from the existing local `.env` and workspace
-maintenance notes. Slack's saved app settings still need to be checked in its
-dashboard. The legacy Metagov OAuth handler uses the app's default registered
-redirect URL, so make the ngrok callback the first (or only) redirect URL on this
-dedicated test app. See [Slack's OAuth documentation](https://docs.slack.dev/authentication/installing-with-oauth/).
-
-On a fresh local database, choose **Connect** on the login page, then **Connect with Slack**,
-authorize the app as a workspace administrator, and complete the starter-kit
-selection. Then choose **Sign in with Slack**. A workspace installation saved
-in another PolicyKit database does not automatically exist in this local one.
-If ngrok shows its browser landing page, choose **Visit Site**.
-
-Sign-in alone does not install the bot or create a local community. If the
-workspace is not connected, the login page now explains this and highlights
-**Connect Slack**. Cancellation, administrator requirements, and common OAuth
-configuration errors also display a recovery message instead of a silent return
-to the first page. Failed installations do not create partial PolicyKit communities.
-
-## Which checkout serves Slack (updated December 6, 2026)
-
-`.local/script-policy-dev` now runs **`repos/policykit`**, the main checkout on
-`refactor/script-policy-only`. Verify after any restart:
+`.local/script-policy-dev` runs **`repos/policykit`**, the main checkout. Verify
+after any restart:
 
 ```sh
 lsof -a -p "$(pgrep -f 'manage.py runserver')" -d cwd -Fn
 ```
 
-Until December 6 the launcher ran the detached worktree
-`.local/worktrees/script-policy`, which had fallen five commits behind. That is a
-trap worth understanding, because it produces false results rather than errors:
-an edit in the main folder passes the test suite, passes rehearsal and passes any
-check run from a shell there, while the webserver handling real Slack events runs
-different code. The Slack vote fix in `cd8c0c7d` was "verified" that way and was
-still broken in the workspace; the same `pk vote` failed as delivery #47 and
-succeeded as #52 once the launcher was switched, with no code change between them.
+This is worth checking because getting it wrong produces false results rather
+than errors. The launcher once ran the detached worktree
+`.local/worktrees/script-policy`, which had fallen five commits behind: an edit in
+the main folder passed the test suite, passed rehearsal and passed any check run
+from a shell there, while the webserver handling real Slack events ran different
+code. One Slack vote fix was "verified" that way and was still broken in the
+workspace -- the same `pk vote` failed as delivery #47 and succeeded as #52 once
+the launcher was switched, with no code change in between.
 
-The precondition the earlier note recorded — a reviewed database upgrade — was met
-on December 6: `policykit_slack_scripts` was migrated onto this branch with a
-backup in `.local/backups/2026-12-06-pre-refactor-migration/`.
+The worktree is kept only for reference and nothing runs from it.
+`POLICYKIT_LOCAL_DIR` pins the shared `.local`, so the database, Redis queue,
+virtual environment and credentials are the same either way.
 
-The worktree is kept only for reference. Nothing runs from it, and it is detached
-at `0eb617be`. `POLICYKIT_LOCAL_DIR` still pins the shared `.local`, so the
-database, Redis queue, virtual environment and credentials are unchanged.
-
-### macOS note
-
-`pg_ctl` fails with "postmaster became multithreaded during startup" unless the
-locale is set, so bring the stack up as `LC_ALL=C .local/script-policy-dev up`.
-The isolated architecture demo uses its own Docker database and serves port 5176.
-
-## Connected script-policy setup recorded November 16, 2026
-
-The November 16 local tunnel setup ran the script-policy code from the linked
-worktree `.local/worktrees/script-policy`. Its database is
-`policykit_slack_scripts`, migrated from a copy of `policykit_slack_local`;
-Redis database 2 holds its queues. The original database was preserved.
-Existing Slack login sessions and integration settings were
-copied; legacy staged rules are archived and inactive in the new database.
-
-From the original repository root, use the ignored launcher for this checkout:
-
-```sh
-.local/script-policy-dev status
-.local/script-policy-dev restart-authoring
-# Full restart when no coding jobs or pending governance work need preserving:
-.local/script-policy-dev restart
-```
-
-This wrapper sets `POLICYKIT_LOCAL_DIR` to the original `.local` directory so the
-new checkout reuses the virtual environment, private configuration and process
-records. Do not run the old checkout’s launcher while this stack is running.
-Do not pass `--profile`: that resets the custom database/queue selection.
-
-The original database dump and profile/process snapshot are under
-`.local/backups/2026-11-16-script-connection/` with private permissions. To roll
-back, stop this stack, restore the saved `profile.json`, and start the original
-checkout with its unchanged `policykit_slack_local` database. Never point the old
-code at this database, and do not expect to migrate the old one forward: the
-staged engine's tables are gone and its migration chain is squashed. Install
-fresh and reinstall the policies; see [the guide](script-policies.md).
-
-A single live Bedrock generation check succeeded using the configured model and
-actual connected channel IDs. All three runtime scenarios passed without a repair.
-The result **Connection check (not installed)** is in Scenario tests. No policy
-was activated and no live Slack message was sent. To try your own policy, use
-Home → Policies → Add, describe it, review/generate, then explicitly install the
-tested script. The bot must be present in the Slack channel you want to test.
+The same hazard applies to the running *processes*, not just the folder: a Celery
+worker holds the engine code it started with, so restart before reinstalling
+policies. `install-live-tests` checks this and refuses.
 
 ## Start and stop
 
@@ -189,60 +117,6 @@ token-response/request logging is suppressed. Credentials remain backend-only.
 
 Logs are in `.local/`, including `ngrok.log`. `down` stops the recorded tunnel,
 services, and isolated PostgreSQL cluster. Live model generation remains opt-in.
-
-## Validation performed
-
-- Fresh database migrations and frontend build passed.
-- Eighteen web API/OAuth tests passed in a separate temporary test database.
-- Public React login and connection pages render in a browser.
-- OAuth initiation redirects to Slack with the configured app and a session nonce.
-- The webhook route returns the expected URL-verification challenge.
-- Anonymous community access is denied; demo login is disabled even with valid CSRF.
-
-The user subsequently confirmed that **Connect Slack** works. Automated checks
-still use mocked OAuth responses and community data; they do not complete an
-installation or send Slack messages.
-This remains a development deployment, subject to the existing runtime limitations
-described in [the architecture notes](frontend-backend.md).
-
-## Interface review
-
-Home is the single policy list. **Add** and policy details use Kevin's conversational
-authoring page with its original styles, embedded in the React shell. Name, description, type, and script code
-remain editable for inactive drafts; Constitutional **Add** preselects that type.
-Conversation, editable blocks, the overview flow, and step reviews are saved with
-the policy. Start with the example while live conversation is disabled. Saving
-never runs `setup` or installs a policy. Existing policies expose their code and
-governed lifecycle controls under **Code & tests**. The actual-runtime scenario runner
-remains under **Policy tools → Scenario tests**. See the [authoring notes](frontend-backend.md#policy-authoring).
-
-Community document rows reopen the shared edit dialog. Members has separate
-**Manage roles** and **Assign a role** dialogs. Settings lists installed integrations
-as cards; **Add Integration** opens the catalog and connection form. Sign-in and
-Connect share the original split layout and a common Slack button.
-
-The current local setup enables `POLICYKIT_PREVIEW_ACTIVITY=1` in ignored
-`.local/config.json`. This Slack-local setting adds four completed proposals and
-four log entries labeled **Sample** to authenticated API responses. They are
-read-only display fixtures: no proposals, actions, or audit logs are inserted into
-the database. Set the value to `0` before the next backend start to hide them.
-Production settings do not enable this feature.
-
-Nine browser checks use mocked community/API data to exercise the layouts,
-editor, document dialogs, role dialogs, and integration selection. They do not
-install integrations or send Slack messages.
-
-The coding agent now runs as the Django `coding_agent` app and a Celery worker
-restricted to its own queue. Port 8001 and the former internal FastAPI service are
-retired. Existing completed run history is retained by the app-move migrations;
-any unfinished run from the old in-memory service must be submitted again.
-
-
-For manual live authoring tests, put the Bedrock API key in ignored
-`.local/authoring.env` as `AWS_BEARER_TOKEN_BEDROCK`, then run
-`python3 scripts/dev.py restart-authoring`. Opening policies or loading examples
-makes no model calls. Chat, field resolution, and Generate Policy Bot are triggered
-by user interaction; generation submits one coding-agent run at a time.
 
 ## Resetting the database
 

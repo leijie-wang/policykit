@@ -85,7 +85,7 @@ The old proposal, datastore and typed ballot tables are gone (migration `0046`).
 The only voting records are in `features/models.py`. Legacy integration
 vote receivers and polling have been removed; upstream Metagov process classes
 remain for other gateway consumers. The dashboard/API expose runs and action
-requests rather than the retired proposal lists.
+requests.
 
 See [script-policies.md](script-policies.md) for the API/example and migration
 instructions, and [coding-agent.md](coding-agent.md) for authoring/testing.

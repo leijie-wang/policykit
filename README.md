@@ -29,7 +29,7 @@ the native Slack setup on port 5173 available. See the
 
 Policies now use one complete script and a single `Policy` model. Kevin’s authoring UI now connects to code generation, actual-runtime scenario tests, and explicit installation in Slack. No adjacent sandbox checkout is required. See [the coding-agent workflow](docs/coding-agent.md). The staged execution engine has been removed; see [script policies and upgrading](docs/script-policies.md) before migrating an existing database.
 
-The Pika form-based authoring system has been retired. See [Pika retirement](docs/pika-retirement.md) for the removal scope, migration behavior, and retained policy execution APIs.
+The Pika form-based authoring system has been retired; every executable policy is a single script. See [script policies](docs/script-policies.md).
 
 Product pages, styles, and assets live in `frontend/`. Django keeps only its admin
 utilities and standalone error templates. Legacy Bootstrap, CodeMirror, jQuery,

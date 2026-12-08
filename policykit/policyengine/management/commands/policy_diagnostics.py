@@ -24,6 +24,12 @@ class Command(BaseCommand):
             help="Filter by what the engine was doing",
         )
         parser.add_argument("--failures", action="store_true", help="Errors only")
+        parser.add_argument(
+            "--since", help="ISO-8601 timestamp; show what happened after it, oldest first"
+        )
+        parser.add_argument(
+            "--oldest-first", action="store_true", help="Tail forward instead of newest first"
+        )
         parser.add_argument("--limit", type=int, default=20)
 
     def handle(self, *args, **options):
@@ -35,9 +41,22 @@ class Command(BaseCommand):
         if options["policy"] and not policy:
             self.stderr.write(f"No policy {options['policy']}")
             return
+        since = None
+        if options["since"]:
+            from django.utils import timezone as tz
+            from django.utils.dateparse import parse_datetime
+
+            since = parse_datetime(options["since"])
+            if since is None:
+                self.stderr.write("--since must be an ISO-8601 timestamp")
+                return
+            if tz.is_naive(since):
+                since = tz.make_aware(since)
         rows = diagnostics.report(
             policy=policy,
             run=options["run"] or None,
+            since=since,
+            oldest_first=options["oldest_first"],
             status="error" if options["failures"] else options["status"],
             phase=options["phase"],
             limit=options["limit"],

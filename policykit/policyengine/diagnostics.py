@@ -194,8 +194,36 @@ def record_near_miss(subscription, event, reports):
     )
 
 
-def report(policy=None, *, community=None, run=None, status=None, phase=None, limit=50):
-    """The retrieval side: what the coding agent reads to fix its own script."""
+def report(
+    policy=None,
+    *,
+    community=None,
+    run=None,
+    status=None,
+    phase=None,
+    since=None,
+    oldest_first=False,
+    limit=50,
+):
+    """The retrieval side: what a reader asks to find out why a policy failed.
+
+    Two independent dials, because there are two kinds of reader.
+
+    A screen wants the newest rows first and only the first page: that is the
+    default. A program wants to tail -- "everything that has happened since I
+    last looked" -- and passes `oldest_first=True` with `since` set to the
+    `at` of the last row it saw, then asks again while it keeps receiving full
+    pages. Tailing newest-first would be unsafe: if more rows arrived than fit
+    in `limit`, the reader's cursor would advance past rows it never saw.
+
+    The order is a separate argument rather than inferred from `since`,
+    because a reader's first call has no cursor yet and would otherwise get
+    its one page in the wrong direction.
+
+    No reader of the live records exists yet (the coding agent reads its
+    rehearsal, and nothing watches an installed policy), so this is the
+    surface that side has to be written against.
+    """
     from policyengine.models import PolicyDiagnostic
 
     rows = PolicyDiagnostic.objects.select_related("policy", "revision", "run")
@@ -209,7 +237,10 @@ def report(policy=None, *, community=None, run=None, status=None, phase=None, li
         rows = rows.filter(status=status)
     if phase:
         rows = rows.filter(phase=phase)
-    return [as_dict(row) for row in rows.order_by("-created_at")[: max(1, int(limit))]]
+    if since is not None:
+        rows = rows.filter(created_at__gt=since)
+    order = "created_at" if oldest_first else "-created_at"
+    return [as_dict(row) for row in rows.order_by(order, "pk")[: max(1, int(limit))]]
 
 
 def as_dict(row):
@@ -219,6 +250,9 @@ def as_dict(row):
         "policy": row.policy_id,
         "policy_name": row.policy.name,
         "revision": row.revision.number if row.revision_id else None,
+        # The row id too, not just the per-policy number: a reader that wants
+        # the source that ran has to be able to ask for that revision.
+        "revision_id": row.revision_id,
         "run": str(row.run_id) if row.run_id else None,
         "event": str(row.event_id) if row.event_id else None,
         "phase": row.phase,

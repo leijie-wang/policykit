@@ -318,13 +318,39 @@ wanted. Without the second guard, seven policies sharing one channel wrote
 seven rows for every message; with it, `pk vot` writes one row, naming the
 policy that wanted `pk vote`.
 
-Read them:
+### Reading them
 
 ```
 manage.py policy_diagnostics --failures            # errors, newest first
 manage.py policy_diagnostics --policy 12 --limit 5
 GET /api/app/agent/diagnostics?policy=12&status=error
 ```
+
+Both go through `diagnostics.report(...)`, filtered by `policy`, `run`,
+`status` (ok/error/skipped), `phase` (install/event/callback/match) and
+`since`. Each row carries five pointers (`policy`, `revision`, `revision_id`,
+`run`, `event`, `handler`), the outcome (`phase`, `status`, `duration_ms`),
+the failure (`error`, `traceback`, and `source` as `[{line, text,
+function}]`), and a `detail` object whose contents depend on the phase: the
+event type and mode for an event, `scheduled_for` for a timer, and for a near
+miss the condition that failed next to the whole filter it came from.
+
+**Two kinds of reader, two orderings.** A screen wants the newest rows and one
+page, which is the default. A program wants to tail, and passes
+`oldest_first=1` with `since` set to the `at` of the last row it saw, asking
+again while it keeps receiving full pages. Tailing newest-first loses rows
+silently: if more arrive than fit in `limit`, the cursor advances past ones
+the reader never saw. The order is a separate argument rather than inferred
+from `since`, because a reader's first call has no cursor yet.
+
+**Nothing reads the live records yet.** The coding agent reads its *rehearsal*
+report, and the install endpoint hands back the install diagnostic in its
+error body, but once a policy is installed nothing watches it: an agent run is
+a one-shot task that has already finished, and no screen shows these. The rows
+are written and kept; the reader is the part that is missing, and this is the
+surface it should be written against. Whoever builds it should know that a
+repair cannot simply reinstall -- installing cancels every run in flight, so a
+fix to a live policy has to be proposed rather than applied.
 
 A rehearsal report carries the same records as `scenario.diagnostics` and
 `scenario.near_misses`, so the sandbox and the deployment explain a failure the
@@ -341,8 +367,9 @@ quorum yet, waiting". Nothing a script logs is needed to see that it failed.
 
 Saving a draft never runs code. Installation runs `setup(ctx)` inside a transaction,
 allows registration/state initialization and reads, and rejects external effects.
-An immutable `PolicyRevision` pins code/configuration/grants. The persisted
-`handler_registry` is a compatibility summary; `EventSubscription` drives dispatch.
+An immutable `PolicyRevision` pins code/configuration/grants. `EventSubscription`
+rows are the only routing table; `script_runtime.registered_handlers(policy)`
+derives the per-event handler summary from them for display, and is not stored.
 
 Migrations `0032`–`0034` preserve stored values and historical proposals. They rename
 policy store rows to scoped `StateEntry`, archive old installation metadata in

@@ -12,6 +12,7 @@ from policyengine import diagnostics
 from policyengine.models import Policy, PolicyDiagnostic, PolicyRun
 from policyengine.engine import record_event, deliver_event
 from policyengine.script_runtime import install_script_policy, PolicyScriptError
+from django.utils.dateparse import parse_datetime
 from policyengine.tasks import fire_due_scheduled_callbacks, trim_diagnostics
 from tests.utils import create_slack_community_and_user
 from tests.test_script_runtime import FakePlatformAdapter
@@ -267,3 +268,39 @@ class DiagnosticsTests(TestCase):
         with self.settings(DIAGNOSTICS_TO_KEEP_PER_POLICY=2):
             trim_diagnostics()
         self.assertEqual(PolicyDiagnostic.objects.filter(policy=policy).count(), 2)
+
+    def test_since_tails_forward_without_skipping_a_row(self):
+        """A reader with a cursor must see every row, a page at a time.
+
+        The failure this guards against is silent: newest-first paging would
+        hand back the latest two rows and leave the reader's cursor past the
+        ones it never saw.
+        """
+        policy = self.install(RAISING_SCRIPT)
+        for _ in range(5):
+            self.send(policy)
+        written = list(
+            PolicyDiagnostic.objects.filter(policy=policy).order_by("created_at", "pk")
+        )
+        self.assertGreaterEqual(len(written), 5)
+
+        seen, cursor = [], None
+        while True:
+            page = diagnostics.report(
+                policy=policy, since=cursor, oldest_first=True, limit=2
+            )
+            if not page:
+                break
+            # Oldest first, so the cursor only ever advances over rows read.
+            self.assertEqual(page, sorted(page, key=lambda r: r["at"]))
+            seen += page
+            cursor = parse_datetime(page[-1]["at"])
+
+        self.assertEqual([r["id"] for r in seen], [str(r.pk) for r in written])
+
+    def test_without_since_the_newest_row_comes_first(self):
+        policy = self.install(RAISING_SCRIPT)
+        for _ in range(3):
+            self.send(policy)
+        rows = diagnostics.report(policy=policy, limit=50)
+        self.assertEqual([r["at"] for r in rows], sorted((r["at"] for r in rows), reverse=True))

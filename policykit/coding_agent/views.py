@@ -152,12 +152,24 @@ def diagnostics(request):
     phase = request.query_params.get("phase") or None
     if phase and phase not in ("event", "callback", "install", "match"):
         raise ValidationError("phase is one of event, callback, install, match")
+    since = None
+    if request.query_params.get("since"):
+        from django.utils import timezone as tz
+        from django.utils.dateparse import parse_datetime
+
+        since = parse_datetime(request.query_params["since"])
+        if since is None:
+            raise ValidationError("since must be an ISO-8601 timestamp")
+        if tz.is_naive(since):
+            since = tz.make_aware(since)
     return Response(
         records.report(
             policy=policy,
             community=None if policy else community,
             status=status,
             phase=phase,
+            since=since,
+            oldest_first=request.query_params.get("oldest_first") in ("1", "true"),
             limit=limit,
         )
     )

@@ -1,44 +1,108 @@
 # PolicyKit
 
-Consider the platforms we use for online communities today. These platforms only offer governance options that are top-down, autocratic, and punitive, involving admins and mods. But what if platforms could provide other types of governance, such as more democratic ones? What if communities could <i>build for themselves</i> the governance that suits their needs and values?  
+Online platforms mostly offer one kind of governance: top-down, admin-and-mod,
+punitive. PolicyKit lets a community **author its own governance** instead —
+write a policy, install it, and it governs that community's platform from then on.
 
-PolicyKit is a governance-authoring application built with [PolicyKit](https://policykit.org/) that leverages [Metagov Gateway's](https://gateway.metagov.org/) open-source API gateway.
+It builds on [Metagov Gateway](https://gateway.metagov.org/) for platform
+authentication, API transport and webhook verification. Slack is the implemented
+platform on this branch; Reddit, Discourse, Discord, GitHub, Loomio and Open
+Collective have integrations in the tree at varying maturity.
 
-PolicyKit currently supports governance-authoring on Slack, Reddit, and Discourse through custom-coded policies for each platform. See the [PolicKit documentation](https://policykit.readthedocs.io/en/latest/writing_policies.html) for more information on how to write a policy, and the Metagov [Gateway documentation](https://docs.metagov.org/en/latest/driver_tutorial.html) on how to extend those policies using the Gateway plugins. Discord support is in development.
+Background: the team's ACM UIST 2020
+[paper](https://policykit.org/static/policyengine/pdf/policykit_uist2020.pdf)
+and [video](https://vimeo.com/446531759).
 
-See the [documentation index](docs/README.md) for development, authoring, integrations, and local-file guidance.
+## What a policy looks like
 
-## Installing and Developing PolicyKit
+One Python script. It registers which events it cares about; the engine routes
+matching events to the functions it names.
 
-This branch has a standalone React frontend, a Django API backend with a `coding_agent` app for script generation and testing. Start the local playground with:
+```python
+def setup(ctx):
+    ctx.on("slack.message", "start", where={"data.text": {"starts_with": "pk vote"}})
+
+def start(event, ctx):
+    run = ctx.start_run()
+    vote = run.open_vote(event["data"]["channel"], "Approve?", ["yes", "no"])
+    vote.on("vote.changed", "tally")
+
+def tally(event, ctx):
+    vote = ctx.run.get_vote(ctx.run.state.get("vote_id"))
+    if vote.results()["yes"] >= ctx.config["threshold"]:
+        ctx.post_message(ctx.run.state.get("channel"), "Approved.")
+        ctx.run.complete()
+```
+
+## Start here
+
+**Read [docs/engine-overview.md](docs/engine-overview.md)** — one page on what a
+policy is, what runs it, and which file answers which question.
+
+**Then run the examples.** No Slack, no credentials, no accounts:
 
 ```sh
-python3 scripts/dev.py setup
+python3 scripts/dev.py setup          # venv, PostgreSQL cluster, npm install
+python3 scripts/rehearse_examples.py  # 21 scenarios across 7 example policies
+```
+
+Those seven policies in [`policy_examples/live/`](policy_examples/live) are the
+executable documentation of the authoring API — a ping, a vote, a timer, a
+deadline, a runoff election, a moderation case and a scored budget. Each ships
+scenarios that drive it end to end.
+
+**Then the local playground**, a browser UI with no platform attached:
+
+```sh
 python3 scripts/dev.py up
 ```
 
-Open **http://localhost:5173** and choose **Open local playground**. See [frontend/backend architecture and setup](docs/frontend-backend.md) for prerequisites, sample policies, service controls, and optional backend generation configuration. The published installation guide predates this separation.
+Open <http://localhost:5173> and choose **Open local playground**. For a real
+Slack workspace through ngrok, see
+[docs/slack-local.md](docs/slack-local.md), which is a start-to-finish runbook.
 
-For real Slack login through ngrok, see [Slack local testing](docs/slack-local.md) and start with `python3 scripts/dev.py up --profile slack`.
+For containers:
+`POLICYKIT_HTTP_PORT=5174 docker compose -p policykit-refactored up --build -d --wait`,
+then <http://localhost:5174>.
 
-For the container playground, run
-`POLICYKIT_HTTP_PORT=5174 docker compose -p policykit-refactored up --build -d --wait`
-and open **http://localhost:5174**. This uses separate container data and leaves
-the native Slack setup on port 5173 available. See the
-[container setup](docs/frontend-backend.md#container-alternative).
+## Testing
 
-Policies now use one complete script and a single `Policy` model. Kevin’s authoring UI now connects to code generation, actual-runtime scenario tests, and explicit installation in Slack. No adjacent sandbox checkout is required. See [the coding-agent workflow](docs/coding-agent.md). The staged execution engine has been removed; see [script policies and upgrading](docs/script-policies.md) before migrating an existing database.
+```sh
+.local/venv/bin/python policykit/manage.py test tests webapi coding_agent constitution
+```
 
-The Pika form-based authoring system has been retired; every executable policy is a single script. See [script policies](docs/script-policies.md).
+Runs on PostgreSQL or SQLite. On SQLite the five `ctx.store` row-locking tests
+skip, because SQLite allows one writer at a time and cannot reproduce the race
+they exist to rule out.
 
-Product pages, styles, and assets live in `frontend/`. Django keeps only its admin
-utilities and standalone error templates. Legacy Bootstrap, CodeMirror, jQuery,
-template previews, and the backend JavaScript build have been removed. Generated
-admin assets go in ignored `.local/django-static/`; see the
-[asset layout](docs/frontend-backend.md#assets-and-templates).
+## Layout
 
-## Learn More
+| Directory | What it is |
+| --- | --- |
+| `policykit/policyengine/` | The engine. [Its README](policykit/policyengine/README.md) maps the package file by file. |
+| `policykit/policyengine/features/` | Optional, capability-gated additions with their own tables. Voting is the only one. |
+| `policykit/integrations/` | One directory per platform: an adapter in, operations out. |
+| `policykit/coding_agent/` | Generating a policy from a description, testing it against the real runtime, installing it only if it passes. |
+| `policykit/webapi/` | The API the React frontend uses. |
+| `frontend/` | The React app, including the policy-authoring UI. |
+| `policy_examples/live/` | The seven worked examples and their scenarios. |
+| `docs/` | [Documentation index](docs/README.md). |
+| `vendor/metagov/` | The checked-in Metagov gateway this branch builds against. |
 
-You can learn more about PolicyKit and its origins in Elinor Ostrom's framework of commons governance in the PolicyKit team's ACM UIST 2020 [paper](https://policykit.org/static/policyengine/pdf/policykit_uist2020.pdf) and [video](https://vimeo.com/446531759).
+## Where to contribute
 
-The script runtime architecture and migration behavior are described in [docs/runtime-architecture.md](docs/runtime-architecture.md).
+Two areas are live work with clear seams:
+
+- **Authoring UI** (`frontend/`, with
+  [docs/policy-authoring-frontend.md](docs/policy-authoring-frontend.md) and
+  [docs/policy-authoring-backend.md](docs/policy-authoring-backend.md)) — how a
+  person describes the governance they want and reviews what was generated.
+- **Coding agent** (`policykit/coding_agent/`, with
+  [docs/coding-agent.md](docs/coding-agent.md) and
+  [docs/generated-policy-api.md](docs/generated-policy-api.md)) — generation,
+  scenario testing against the actual runtime, and the repair loop. The engine
+  already records every failure as a `PolicyDiagnostic` with its source lines;
+  nothing reads those records yet, and wiring them into repair is open work.
+
+Adding a platform is a third, well-bounded option: one adapter, plus a
+two-method voting provider if the platform should render polls.

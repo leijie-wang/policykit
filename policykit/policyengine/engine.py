@@ -240,14 +240,3 @@ def evaluate_action(action):
     return event
 
 
-def get_eligible_policies(action):
-    from policyengine.script_runtime import action_to_event
-
-    wrapped = action_to_event(action)
-    return Policy.objects.filter(
-        community=action.community.community,
-        is_active=True,
-        initialized=True,
-        subscriptions__active=True,
-        subscriptions__event_type__in=[events.canonical_type(wrapped.type), "*"],
-    ).distinct()

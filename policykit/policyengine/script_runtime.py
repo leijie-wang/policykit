@@ -69,13 +69,6 @@ def _compiled_script(script_code):
 
 
 @lru_cache(maxsize=128)
-def script_functions(script_code):
-    return frozenset(
-        n.name for n in ast.parse(script_code).body if isinstance(n, ast.FunctionDef)
-    )
-
-
-@lru_cache(maxsize=128)
 def script_signatures(script_code):
     """{name: [parameter names]} for the script's top-level functions.
 
@@ -435,13 +428,6 @@ def action_to_event(action):
         actor_id=getattr(initiator, "username", None),
         timestamp=timestamp,
     )
-
-
-def event_type_to_action_type_codename(event_type):
-    """Reverse of ACTION_TYPE_TO_EVENT_TYPE, for deriving which ActionTypes a
-    script's registered events correspond to. None for an unknown event type --
-    the caller reports it rather than this guessing."""
-    return {v: k for k, v in adapter_class().action_events().items()}.get(event_type)
 
 
 # --------------------------------------------------------------------------

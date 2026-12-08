@@ -5,7 +5,7 @@ from django.db import transaction
 from django.utils import timezone
 from policyengine import events, diagnostics
 from policyengine.runtime_context import PolicyRuntimeContext
-from policyengine.script_runtime import execute_policy_script
+from policyengine.script_runtime import run_script
 from policyengine.models import (
     Policy,
     PolicyEvent,
@@ -181,56 +181,24 @@ def _deliver_to(subscription, event, adapter):
         event=event,
         request=request,
     )
-    common = dict(
-        handler=subscription.handler,
+    # The script runs inside run_script's nested transaction, so its writes
+    # roll back on failure while the claim above survives.
+    delivery.error = run_script(
+        owner,
+        ctx,
+        PolicyDiagnostic.EVENT,
+        subscription.handler,
         revision=subscription.revision,
         run=subscription.run,
         event=event,
         detail={"event_type": event.event_type, "mode": event.mode},
-    )
-    clock = diagnostics.timed()
-    try:
-        # Inner transaction: the script's own writes roll back on failure
-        # while the claim above survives.
-        with transaction.atomic(), clock:
-            execute_policy_script(
-                subscription.revision.script_code,
-                subscription.handler,
-                events.public_event(event),
-                ctx,
-            )
-    except Exception as exc:
-        delivery.status = "error"
-        delivery.error = diagnostics.describe(exc)
-        # Written before anything else can go wrong, and outside the
-        # rolled-back script transaction, so the reason for the failure
-        # survives the failure.
-        diagnostics.record(
-            owner,
-            PolicyDiagnostic.EVENT,
-            status=PolicyDiagnostic.ERROR,
-            exc=exc,
-            script_code=subscription.revision.script_code,
-            duration_ms=clock.ms,
-            **common,
-        )
-        if subscription.run_id:
-            PolicyRun.objects.filter(pk=subscription.run_id).update(
-                status="error", error=delivery.error
-            )
-        ctx.log(delivery.error, "error")
-        if request and request.authority_id == owner.pk and request.status == "pending":
-            request.error = delivery.error
-            request.save(update_fields=["error"])
-    else:
-        delivery.status = "completed"
-        diagnostics.record(
-            owner,
-            PolicyDiagnostic.EVENT,
-            status=PolicyDiagnostic.OK,
-            duration_ms=clock.ms,
-            **common,
-        )
+    ) or ""
+    delivery.status = "error" if delivery.error else "completed"
+    if delivery.error and request and request.authority_id == owner.pk and request.status == "pending":
+        # A pending request whose deciding policy raised has to say why: the
+        # requester is waiting on an answer that is never coming.
+        request.error = delivery.error
+        request.save(update_fields=["error"])
     delivery.finished_at = timezone.now()
     delivery.save(update_fields=["status", "error", "finished_at"])
     return delivery

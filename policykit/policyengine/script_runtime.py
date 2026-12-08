@@ -112,6 +112,70 @@ def execute_policy_script(script_code, func_name, *args, **kwargs):
     return func(*args, **kwargs)
 
 
+def run_script(policy, ctx, phase, handler, *, revision, run=None, event=None, detail=None):
+    """Enter a policy's own code once, and record what happened. One doorway.
+
+    Three things wake a policy: an install, an event, a timer. The last two
+    differ only in what woke them -- the nested transaction, the clock, the
+    diagnostic on both branches, marking a failed run, telling the community
+    log -- and that was written out twice, once in engine._deliver_to and
+    once in run_scheduled_callback, with the usual result that a fix to one
+    was a fix to one.
+
+    The script's writes go in a nested transaction that rolls back on
+    failure, while whatever the caller committed first survives it: an
+    EventDelivery claim, a fired_at stamp. "This ran and raised" must never
+    look like "this has not run yet". The diagnostic is written after that
+    rollback, so the reason for a failure outlives the failure.
+
+    Returns None on success, or the error text. Raising is left to the caller
+    because a failure means different things: an event delivery records it on
+    the delivery row and carries on, a timer propagates it to the poller.
+    """
+    from policyengine.models import PolicyDiagnostic, PolicyRun
+    from policyengine import diagnostics
+    from policyengine.events import public_event
+    from django.db import transaction
+
+    common = dict(
+        handler=handler,
+        revision=revision,
+        run=run,
+        event=event,
+        detail=detail or {},
+    )
+    clock = diagnostics.timed()
+    try:
+        with transaction.atomic(), clock:
+            # (event, ctx) whatever woke this: the occurrence, or None for a
+            # timer that has none. One handler signature in the whole system.
+            execute_policy_script(
+                revision.script_code,
+                handler,
+                public_event(event) if event is not None else None,
+                ctx,
+            )
+    except Exception as exc:
+        error = diagnostics.describe(exc)
+        diagnostics.record(
+            policy,
+            phase,
+            status=PolicyDiagnostic.ERROR,
+            exc=exc,
+            script_code=revision.script_code,
+            duration_ms=clock.ms,
+            **common,
+        )
+        if run is not None:
+            PolicyRun.objects.filter(pk=run.pk).update(status="error", error=error)
+        ctx.log(f"{handler} failed: {error}", "error")
+        return error
+    diagnostics.record(
+        policy, phase, status=PolicyDiagnostic.OK, duration_ms=clock.ms, **common
+    )
+    return None
+
+
 def build_script_namespace():
     """The restricted globals a policy script runs in."""
 
@@ -737,68 +801,37 @@ def dispatch_event(policy, event, platform=None):
 
 
 def run_scheduled_callback(row, platform=None):
-    from policyengine.models import PolicyRun, PolicyDiagnostic
-    from policyengine import diagnostics
-    from django.db import transaction
+    """Fire one due timer. The poller has already claimed the row."""
+    from policyengine.models import PolicyDiagnostic
+    from policyengine.engine import PolicyEngineError
 
     if not row.revision_id:
         raise PolicyScriptError(
             "Legacy callbacks are archived; they cannot execute on the run runtime"
         )
+    # A timer scheduled from an occurrence is handed that occurrence; one
+    # scheduled from a run with no event of its own gets the run's trigger.
+    occurrence = row.event or (row.run.trigger_event if row.run_id else None)
     ctx = PolicyRuntimeContext(
         row.policy,
         platform=platform,
         revision=row.revision,
         run=row.run,
-        event=row.event or (row.run.trigger_event if row.run_id else None),
+        event=occurrence,
         request=row.request,
     )
-    common = dict(
-        handler=row.function_name,
+    error = run_script(
+        row.policy,
+        ctx,
+        PolicyDiagnostic.CALLBACK,
+        row.function_name,
         revision=row.revision,
         run=row.run,
-        event=row.event or (row.run.trigger_event if row.run_id else None),
+        event=occurrence,
         detail={"scheduled_for": row.run_at.isoformat()},
     )
-    clock = diagnostics.timed()
-    try:
-        with transaction.atomic(), clock:
-            # (event, ctx), the same as an event handler: the occurrence this
-            # callback was scheduled from, or the run's trigger if it predates
-            # the event link, or None.
-            from policyengine.events import public_event
-
-            occurrence = common["event"]
-            result = execute_policy_script(
-                row.revision.script_code,
-                row.function_name,
-                public_event(occurrence) if occurrence else None,
-                ctx,
-            )
-    except Exception as exc:
-        # Recorded outside the rolled-back transaction, with the policy's own
-        # traceback lines: a timer that fires at 3am and raises is the case
-        # where nobody is watching the log.
-        diagnostics.record(
-            row.policy,
-            PolicyDiagnostic.CALLBACK,
-            status=PolicyDiagnostic.ERROR,
-            exc=exc,
-            script_code=row.revision.script_code,
-            duration_ms=clock.ms,
-            **common,
-        )
-        if row.run_id:
-            PolicyRun.objects.filter(pk=row.run_id).update(
-                status="error", error=diagnostics.describe(exc)
-            )
-        ctx.log(f"Scheduled callback failed: {diagnostics.describe(exc)}", "error")
-        raise
-    diagnostics.record(
-        row.policy,
-        PolicyDiagnostic.CALLBACK,
-        status=PolicyDiagnostic.OK,
-        duration_ms=clock.ms,
-        **common,
-    )
-    return result
+    if error:
+        # Propagated so the poller logs which timer failed. It does not retry:
+        # the row is already stamped fired, so one bad callback cannot wedge
+        # the queue behind it.
+        raise PolicyEngineError(error)

@@ -5,14 +5,14 @@
     {
       "name": "All Platform Actions Pass",
       "description": "Starter Platform Policy: all platform actions pass automatically",
-      "script_code": "def setup(ctx):\n    ctx.on(\"*\", decide)\n\ndef decide(event, ctx):\n    ctx.approve()\n"
+      "script_code": "def setup(ctx):\n    ctx.on(\"*\", decide, where={\"mode\": \"requested\"})\n\ndef decide(event, ctx):\n    ctx.approve()\n"
     }
   ],
   "constitution_policies": [
     {
       "name": "Moderators: All Constitution Actions from Moderators Pass",
       "description": "Starter Constitution Policy: constitution actions pass if proposed by moderator",
-      "script_code": "def setup(ctx):\n    ctx.on(\"*\", decide)\n\ndef decide(event, ctx):\n    actor = event.action.initiator\n    if actor and actor.has_role('Moderator'):\n        ctx.approve()\n    else:\n        ctx.reject()\n"
+      "script_code": "def setup(ctx):\n    ctx.on(\"*\", decide, where={\"mode\": \"requested\"})\n\ndef decide(event, ctx):\n    actor = event.action.initiator\n    if actor and actor.has_role('Moderator'):\n        ctx.approve()\n    else:\n        ctx.reject()\n"
     }
   ],
   "roles": [

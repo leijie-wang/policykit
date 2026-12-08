@@ -95,7 +95,7 @@ class RunHandle:
         row.error = "" if status == PolicyRun.ACTIVE else row.error
         if status in (PolicyRun.COMPLETED, PolicyRun.CANCELLED):
             row.ended_at = self._ctx.now()
-            row.subscriptions.update(active=False)
+            events.retire(row.subscriptions.all())
             row.callbacks.filter(fired_at__isnull=True).update(
                 cancelled_at=self._ctx.now()
             )
@@ -442,9 +442,11 @@ class PolicyRuntimeContext:
     def off(self, subscription_id):
         """Stop a listener this policy registered, by the id ctx.on() returned."""
         self._require("events.listen")
-        EventSubscription.objects.filter(
-            pk=subscription_id, policy=self._policy, run=self._run
-        ).update(active=False)
+        events.retire(
+            EventSubscription.objects.filter(
+                pk=subscription_id, policy=self._policy, run=self._run
+            )
+        )
 
     def schedule(self, delay_seconds, handler):
         """Wait, then call `handler(event, ctx)`. Returns the timer's id.

@@ -9,7 +9,8 @@ from integrations.slack.runtime import SlackPlatformAdapter
 from policyengine import events
 from policyengine.engine import record_event
 from policyengine.models import Policy, SubscriptionFilter
-from policyengine.runtime_models import EventDelivery
+from policyengine.runtime_context import PolicyRuntimeContext
+from policyengine.runtime_models import EventDelivery, EventSubscription
 from policyengine.script_runtime import install_script_policy
 from tests.utils import create_slack_community_and_user
 
@@ -257,3 +258,56 @@ class PruningStaysConservativeTests(TestCase):
         )
         deliver_event(event, adapter=self.adapter, raise_errors=True)
         self.assertEqual(EventDelivery.objects.filter(event=event).count(), 0)
+
+
+class RetirementTests(TestCase):
+    """A retired subscription must not leave rows in the pruning index."""
+
+    def setUp(self):
+        self.slack, self.user = create_slack_community_and_user()
+        self.adapter = SlackPlatformAdapter(self.slack.community)
+
+    def _policy(self):
+        policy = Policy.objects.create(
+            community=self.slack.community,
+            kind=Policy.PLATFORM,
+            name="retirement",
+            script_code=(
+                'def setup(ctx):\n'
+                '    ctx.on("slack.message", seen, where={"data.channel_id": "C1"})\n'
+                '\n'
+                'def seen(event, ctx):\n'
+                '    pass\n'
+            ),
+        )
+        install_script_policy(policy, platform=self.adapter)
+        return policy
+
+    def test_reinstalling_does_not_accumulate_filter_rows(self):
+        policy = self._policy()
+        self.assertEqual(SubscriptionFilter.objects.count(), 1)
+
+        for _ in range(3):
+            install_script_policy(policy, platform=self.adapter, force=True)
+
+        # One live subscription, one live row -- not four rows and three
+        # retired subscriptions' worth of index to scan on every event.
+        self.assertEqual(
+            EventSubscription.objects.filter(active=True).count(), 1
+        )
+        self.assertEqual(SubscriptionFilter.objects.count(), 1)
+        self.assertEqual(
+            SubscriptionFilter.objects.filter(subscription__active=False).count(), 0
+        )
+
+    def test_ctx_off_drops_the_rows_too(self):
+        policy = self._policy()
+        subscription = EventSubscription.objects.get(active=True)
+        ctx = PolicyRuntimeContext(
+            policy, platform=self.adapter, revision=policy.active_revision
+        )
+        ctx.off(str(subscription.pk))
+
+        subscription.refresh_from_db()
+        self.assertFalse(subscription.active)
+        self.assertEqual(SubscriptionFilter.objects.count(), 0)

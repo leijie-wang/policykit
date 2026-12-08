@@ -337,6 +337,23 @@ def register(policy, revision, run, event_type, handler, where=None):
     return str(row.pk)
 
 
+def retire(subscriptions):
+    """Stop these listeners and drop their pruning rows. One doorway, three callers.
+
+    A filter row exists only so the database can skip a subscription that
+    cannot match. A retired subscription cannot match anything, so its rows
+    are pure weight on every event -- and because an install retires a whole
+    generation of subscriptions at once, keeping them means the set scanned
+    grows forever while the set it prunes does not.
+
+    Doing it here rather than at each of the three call sites (install, a run
+    ending, ctx.off) is the difference between one place to get this right and
+    three places to forget it. Returns the number of subscriptions retired.
+    """
+    SubscriptionFilter.objects.filter(subscription__in=subscriptions).delete()
+    return subscriptions.update(active=False)
+
+
 def candidates(event, policy=None):
     """Subscriptions that could match, pruned in the database first.
 

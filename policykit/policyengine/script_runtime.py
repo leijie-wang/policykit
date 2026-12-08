@@ -639,6 +639,7 @@ def _install_script_policy(policy, platform=None, force=False):
     from policyengine.models import Policy, PolicyRevision
     from policyengine.runtime_models import PolicyRun, default_capabilities
     from policyengine.features.voting import close_run_votes
+    from policyengine import events
     import ast
 
     with transaction.atomic():
@@ -694,7 +695,7 @@ def _install_script_policy(policy, platform=None, force=False):
         policy.runs.filter(pk__in=[run.pk for run in in_flight]).update(
             status=PolicyRun.CANCELLED, ended_at=now
         )
-        policy.subscriptions.update(active=False)
+        events.retire(policy.subscriptions.all())
         policy.scheduled_callbacks.filter(
             fired_at__isnull=True, cancelled_at__isnull=True
         ).update(cancelled_at=now)

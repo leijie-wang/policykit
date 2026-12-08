@@ -6,6 +6,7 @@ remains under `source/`, with its build assets beside it.
 
 | Document | Purpose |
 | --- | --- |
+| [engine-overview.md](engine-overview.md) | **Start here.** What a policy is, what runs it, and where to look next. |
 | [runtime-architecture.md](runtime-architecture.md) | Architecture, boundaries, migration decisions and limits. |
 | [script-policies.md](script-policies.md) | Single-script policy model, event runtime, migration and validation. |
 | [frontend-backend.md](frontend-backend.md) | Architecture, local startup, Docker, samples, and service boundaries. |

@@ -314,7 +314,6 @@ class PolicyEditorAction(ConstitutionAction):
             from policyengine.capabilities import requested_capabilities
             policy.capabilities = requested_capabilities(self.script_code)
             policy.initialized = False
-            policy.handler_registry = {}
             policy.save()
             install_script_policy(policy)
 

@@ -563,6 +563,29 @@ def build_deployment_context(community, platform=None):
 # --------------------------------------------------------------------------
 
 
+def registered_handlers(policy):
+    """{event_type: [handler, ...]} for a policy's own listeners. Derived, never stored.
+
+    The subscription rows are the truth about what a policy listens to, and
+    they carry what this shape cannot: the filters, whether a listener belongs
+    to one run, and which revision registered it. A copy cached on Policy
+    could only ever be a staler, poorer answer to the same question -- it
+    could not even tell you that ctx.off() had since retired a listener.
+
+    Run-scoped listeners are excluded on purpose: this answers "what does this
+    policy listen to when nothing is in flight", which is what an author
+    reading the UI wants to know.
+    """
+    handlers = {}
+    for event_type, handler in (
+        policy.subscriptions.filter(active=True, run__isnull=True)
+        .order_by("created_at", "pk")
+        .values_list("event_type", "handler")
+    ):
+        handlers.setdefault(event_type, []).append(handler)
+    return handlers
+
+
 def install_script_policy(policy, platform=None, force=False):
     """Install, and record the attempt whether or not it worked.
 
@@ -621,7 +644,7 @@ def _install_script_policy(policy, platform=None, force=False):
     with transaction.atomic():
         Policy.objects.select_for_update().get(pk=policy.pk)
         if policy.initialized and policy.active_revision_id and not force:
-            return policy.handler_registry or {}
+            return registered_handlers(policy)
         if policy.kind not in dict(Policy.POLICY_KIND):
             raise PolicyScriptError(
                 "Policies have platform or constitution scope; use subscriptions for triggers"
@@ -691,13 +714,10 @@ def _install_script_policy(policy, platform=None, force=False):
             raise PolicyScriptError(
                 "A subscription references a missing top-level function"
             )
-        policy.handler_registry = ctx.registered_handlers
         policy.active_revision = revision
         policy.initialized = True
-        policy.save(
-            update_fields=["handler_registry", "active_revision", "initialized"]
-        )
-        return policy.handler_registry
+        policy.save(update_fields=["active_revision", "initialized"])
+        return ctx.registered_handlers
 
 
 def dispatch_event(policy, event, platform=None):

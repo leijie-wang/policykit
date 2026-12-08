@@ -37,7 +37,7 @@ class PolicyDetailTests(TestCase):
         self.assertEqual(response["Content-Type"], "application/json")
         policy.refresh_from_db()
         self.assertFalse(policy.initialized)
-        self.assertEqual(policy.handler_registry, {})
+        self.assertFalse(policy.subscriptions.exists())
 
     def test_detail_requires_login_and_community_membership(self):
         other_platform, _ = create_slack_community_and_user(team_id="OTHER", username="other")

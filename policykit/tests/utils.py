@@ -5,7 +5,6 @@ from policyengine.models import CommunityRole
 def decision_policy(decision):
     body = f'ctx.{decision}()' if decision else 'pass'
     return {"name": f"all actions {decision or 'pending'}", "initialized": True,
-            "handler_registry": {"*": ["decide"]},
             "script_code": f'def setup(ctx):\n    ctx.on("*", decide)\n\ndef decide(event, ctx):\n    {body}\n'}
 
 ALL_ACTIONS_PASS = {**decision_policy('approve'), "name": "all actions pass"}

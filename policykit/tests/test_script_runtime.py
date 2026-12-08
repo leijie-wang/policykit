@@ -105,11 +105,14 @@ class ScriptRuntimeTestCase(TestCase):
 class InstallTests(ScriptRuntimeTestCase):
     def test_setup_runs_once_and_registers_handlers(self):
         registry = self.install()
-        self.assertEqual(registry, {"message_posted": ["handle_proposal_message"]})
+        # The canonical type, not the "message_posted" alias the script wrote:
+        # this has to be the type delivery matches on, or the summary lies.
+        self.assertEqual(registry, {"slack.message": ["handle_proposal_message"]})
 
         self.policy.refresh_from_db()
         self.assertTrue(self.policy.initialized)
-        self.assertEqual(self.policy.handler_registry, {"message_posted": ["handle_proposal_message"]})
+        self.assertEqual(script_runtime.registered_handlers(self.policy),
+                         {"slack.message": ["handle_proposal_message"]})
         # setup() did real work: it looked channel ids up and cached them.
         self.assertEqual(self.store().get("social_channel_id"), "C_SOCIAL")
         self.assertEqual(self.store().get("announcements_channel_id"), "C_ANN")
@@ -122,9 +125,10 @@ class InstallTests(ScriptRuntimeTestCase):
         # handler) and must not raise.
         registry = self.install()
 
-        self.assertEqual(registry, {"message_posted": ["handle_proposal_message"]})
+        self.assertEqual(registry, {"slack.message": ["handle_proposal_message"]})
         self.policy.refresh_from_db()
-        self.assertEqual(self.policy.handler_registry["message_posted"], ["handle_proposal_message"])
+        self.assertEqual(script_runtime.registered_handlers(self.policy)["slack.message"],
+                         ["handle_proposal_message"])
         self.assertEqual(len(self.platform.posted), calls_before)
 
     def test_import_of_already_provided_module_is_allowed(self):

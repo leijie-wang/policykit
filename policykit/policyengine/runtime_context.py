@@ -430,9 +430,13 @@ class PolicyRuntimeContext:
         subscription = events.register(
             self._policy, self._revision, self._run, event_type, name, where
         )
-        self.registered_handlers.setdefault(event_type, [])
-        if name not in self.registered_handlers[event_type]:
-            self.registered_handlers[event_type].append(name)
+        # Keyed by the canonical type, which is what the subscription row
+        # holds and what delivery matches on. Reporting the alias the author
+        # typed would make the install summary disagree with the router.
+        key = events.canonical_type(event_type)
+        self.registered_handlers.setdefault(key, [])
+        if name not in self.registered_handlers[key]:
+            self.registered_handlers[key].append(name)
         return subscription
 
     def off(self, subscription_id):

@@ -615,16 +615,6 @@ class Policy(models.Model):
     setup() is where listeners get registered, so running it twice would
     double every handler and answer each message twice."""
 
-    handler_registry = models.JSONField(default=dict, blank=True)
-    """{event_type: [handler name, ...]}, written once at install.
-
-    A SUMMARY FOR PEOPLE, not a routing table. Nothing in the delivery path
-    reads it; events reach handlers through EventSubscription rows, which hold
-    the filters this does not. It exists so the UI can answer "what does this
-    policy listen to" without parsing the script, and so an install can report
-    what it registered. If it ever disagrees with the subscription rows, the
-    rows are right."""
-
     configuration = models.JSONField(default=dict, blank=True)
     """Per-install settings the script reads as ctx.config, e.g.
     {"channel": "C04...", "threshold": 2}.

@@ -98,7 +98,7 @@ class WebApiTests(TestCase):
         draft = Policy.objects.get(pk=response.json()["id"])
         self.assertFalse(draft.is_active)
         self.assertFalse(draft.initialized)
-        self.assertEqual(draft.handler_registry, {})
+        self.assertFalse(draft.subscriptions.exists())
         self.assertFalse(draft.store_entries.exists())
         dashboard = self.client.get("/api/dashboard").json()
         self.assertTrue(any(item["id"] == draft.pk and item["is_draft"] for item in dashboard["constitution_policies"]))

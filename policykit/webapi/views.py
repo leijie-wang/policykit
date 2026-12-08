@@ -12,6 +12,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from policyengine.models import Policy
+from policyengine.script_runtime import registered_handlers
 from webapi.models import PolicyAuthoringState
 from coding_agent.authoring.schema import validate_state
 
@@ -69,7 +70,10 @@ def policy_data(policy, detail=False):
     if detail:
         data.update({"authoring": PolicyAuthoringState.objects.filter(policy=policy).values_list("data", flat=True).first(),
                      "script_code": policy.script_code, "initialized": policy.initialized,
-                     "handlers": policy.handler_registry,
+                     # Derived from the subscription rows below, not stored: a
+                     # policy's listeners are those rows, and a cached summary
+                     # could disagree with them.
+                     "handlers": registered_handlers(policy),
                      "configuration": policy.configuration, "capabilities": policy.capabilities,
                      "revision": policy.active_revision.number if policy.active_revision_id else None,
                      "subscriptions": list(policy.subscriptions.filter(active=True, run__isnull=True).values("event_type", "handler", "conditions")),

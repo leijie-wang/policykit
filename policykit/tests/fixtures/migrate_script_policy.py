@@ -181,7 +181,6 @@ from coding_agent.models import AgentRun
 
 new = Policy.objects.get(pk=script.pk)
 assert new.script_code == source and not new.initialized and not new.is_active
-assert new.handler_registry == {}
 assert PolicyMigrationArchive.objects.get(
     source_model="pre_run_policy", source_pk=new.pk
 ).data["handler_registry"] == {"message_posted": ["message"]}

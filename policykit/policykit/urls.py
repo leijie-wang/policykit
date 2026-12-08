@@ -29,7 +29,6 @@ urlpatterns = [
     path('authenticate_user/', policyviews.authenticate_user),
     path('auth/<str:plugin_name>/callback', plugin_auth_callback),
     path('logout/', policyviews.logout, name="logout"),
-    path('main/policyengine/', include('policyengine.urls')),
     re_path(r'^main/?(?P<path>.*)$', webviews.legacy_frontend),
 
     path('admin/', admin.site.urls),

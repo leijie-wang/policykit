@@ -54,8 +54,10 @@ Bot message timestamps are 'bot-1', 'bot-2', etc. Store the return value of
 ctx.post_message in the script; never invent message IDs in policy code.
 Use the real community channel IDs and role names in fixtures. Include a positive
 case, an unrelated-message case, and permission/timer cases when relevant.
-All scenarios run from a fresh install. Timers are explicitly one-shot;
-callbacks receive (*saved_arguments, ctx), NOT (event, ctx).
+All scenarios run from a fresh install. Timers are explicitly one-shot.
+Every handler in this runtime takes (event, ctx) -- a timer callback included.
+A callback is handed the occurrence its timer was scheduled from, so there is
+one handler shape and nothing to remember per phase.
 """
 
 

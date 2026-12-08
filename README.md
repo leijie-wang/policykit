@@ -20,19 +20,43 @@ matching events to the functions it names.
 
 ```python
 def setup(ctx):
-    ctx.on("slack.message", "start", where={"data.text": {"starts_with": "pk vote"}})
+    ctx.on(
+        event_type="slack.message",
+        handler=start,
+        where={
+            "data.text": {"starts_with_any_case": "pk vote"},
+            "author": "member",       # not a bot, so this never answers itself
+        },
+    )
+
 
 def start(event, ctx):
-    run = ctx.start_run()
-    vote = run.open_vote(event["data"]["channel"], "Approve?", ["yes", "no"])
-    vote.on("vote.changed", "tally")
+    run = ctx.start_run(label="Single-voter decision")
+    run.state.set(key="channel", value=event.data["channel_id"])
+    vote = run.open_vote(
+        target=event.data["channel_id"],
+        title="Adopt the proposal?",
+        options=["yes", "no"],
+    )
+    vote.on(event_type="vote.changed", handler=changed)
 
-def tally(event, ctx):
-    vote = ctx.run.get_vote(ctx.run.state.get("vote_id"))
-    if vote.results()["yes"] >= ctx.config["threshold"]:
-        ctx.post_message(ctx.run.state.get("channel"), "Approved.")
-        ctx.run.complete()
+
+def changed(event, ctx):
+    vote = ctx.get_vote(vote_id=event.data["vote_id"])
+    counts = vote.results()
+    if sum(counts.values()) < int(ctx.config.get("threshold", 1)):
+        return
+    vote.close()
+    winner = sorted(counts, key=lambda option: -counts[option])[0]
+    ctx.post_message(
+        target_id=ctx.run.state.get(key="channel"),
+        text=f"Vote closed. Result: {winner} ({counts})",
+    )
+    ctx.run.complete()
 ```
+
+That is [`policy_examples/live/02_single_vote.py`](policy_examples/live/02_single_vote.py)
+with its comments trimmed; the file itself is what the test suite runs.
 
 ## Start here
 
@@ -42,8 +66,8 @@ policy is, what runs it, and which file answers which question.
 **Then run the examples.** No Slack, no credentials, no accounts:
 
 ```sh
-python3 scripts/dev.py setup          # venv, PostgreSQL cluster, npm install
-python3 scripts/rehearse_examples.py  # 21 scenarios across 7 example policies
+python3 scripts/dev.py setup                       # venv, PostgreSQL cluster, npm install
+.local/venv/bin/python scripts/rehearse_examples.py   # 21 scenarios, 7 policies
 ```
 
 Those seven policies in [`policy_examples/live/`](policy_examples/live) are the

@@ -242,9 +242,18 @@ def _record_scores(vote, voter, value, replace=False):
     submitted form carries the whole ballot, including the rows they cleared,
     so merging would make a cleared score impossible to clear: replace=True
     is what a form means.
+
+    A form with every row cleared therefore withdraws the ballot, rather than
+    silently keeping the previous one -- the whole reason replace exists is
+    that a cleared score must be clearable, and "all of them" is not a special
+    case of that. A button press carrying nothing is still nothing to record.
     """
-    if not isinstance(value, dict) or not value:
+    if not isinstance(value, dict):
         return False
+    if not value:
+        if not replace:
+            return False
+        return bool(Ballot.objects.filter(vote=vote, voter=voter).delete()[0])
     for option, score in value.items():
         if option not in vote.options:
             return False

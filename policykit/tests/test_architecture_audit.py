@@ -310,3 +310,41 @@ class ReinstallEndsInFlightWork(TestCase):
                 revision=self.policy.active_revision, run__isnull=True, active=True
             ).exists()
         )
+
+    def test_reinstall_also_ends_a_run_that_errored(self):
+        """An errored run is unfinished, not ended, so publishing must end it.
+
+        get_run() and resume() both admit ERROR -- deliberately, so a policy
+        can recover from its own mistake. That is exactly why reinstall has to
+        sweep it: left behind, a new revision's script could revive a run
+        still pinned to the retired revision, and its vote stayed open with
+        buttons nothing was listening to.
+        """
+        event = record_event(
+            self.slack.community,
+            "slack.message",
+            {"channel_id": "C1", "text": "go", "message_id": "m1"},
+            actor_id=self.user.username,
+        )
+        deliver_event(event, adapter=self.adapter, raise_errors=True)
+        run = PolicyRun.objects.get(policy=self.policy)
+        vote = Vote.objects.get(run=run)
+
+        PolicyRun.objects.filter(pk=run.pk).update(
+            status=PolicyRun.ERROR, error="handler blew up"
+        )
+        old_revision = self.policy.active_revision_id
+
+        install_script_policy(self.policy, platform=self.adapter, force=True)
+
+        run.refresh_from_db()
+        vote.refresh_from_db()
+        self.assertEqual(run.status, PolicyRun.CANCELLED)
+        self.assertIsNotNone(run.ended_at)
+        self.assertEqual(vote.status, "closed")
+        self.policy.refresh_from_db()
+        self.assertNotEqual(self.policy.active_revision_id, old_revision)
+        # Nothing of the retired revision is still listening on its behalf.
+        self.assertFalse(
+            self.policy.subscriptions.filter(revision_id=old_revision, active=True).exists()
+        )

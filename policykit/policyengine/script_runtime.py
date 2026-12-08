@@ -729,8 +729,16 @@ def _install_script_policy(policy, platform=None, force=False):
         # outcome depend on where the author had put ctx.on: a run driven from
         # setup() died, a run driven from run.on() carried on.
         now = timezone.now()
+        # ERROR belongs here with ACTIVE and PAUSED: an errored run is
+        # unfinished, not ended. get_run() and resume() both admit it, so
+        # leaving it behind let a new revision's script revive a run pinned to
+        # the retired revision -- and its votes stayed open, with buttons
+        # nothing was listening to, which is exactly what close_run_votes
+        # below exists to prevent.
         in_flight = list(
-            policy.runs.filter(status__in=[PolicyRun.ACTIVE, PolicyRun.PAUSED])
+            policy.runs.filter(
+                status__in=[PolicyRun.ACTIVE, PolicyRun.PAUSED, PolicyRun.ERROR]
+            )
         )
         for run in in_flight:
             # Close each run's open votes through the feature, not in bulk: a

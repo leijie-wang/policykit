@@ -265,11 +265,29 @@ def encode(value):
     return text if len(text) <= 255 else None
 
 
+# How deep event_pairs walks an event, and therefore the deepest path the index
+# can represent. The two must agree: see exact_conditions.
+INDEX_DEPTH = 4
+
+
 def exact_conditions(conditions):
-    """The subset of a filter that is plain equality, so can be indexed."""
+    """The subset of a filter that is plain equality, so can be indexed.
+
+    The index may only ever rule a subscription OUT when it genuinely cannot
+    match -- candidates() excludes on these rows, and an exclusion is final.
+    So a condition is indexable only if event_pairs could produce the matching
+    pair for an event that satisfies it. event_pairs stops at INDEX_DEPTH, so a
+    deeper path must NOT be indexed: indexing it made every event look
+    unsatisfying and the subscription was pruned away, dropping events that
+    failures() would have matched -- silently, which is the worst way to be
+    wrong. An unindexed condition costs one extra row in the candidate set and
+    is then decided properly by failures().
+    """
     pairs = {}
     for field, expected in conditions.items():
         if isinstance(expected, dict) or len(field) > 160:
+            continue
+        if len(field.split(".")) > INDEX_DEPTH:
             continue
         text = encode(expected)
         if text is not None:
@@ -277,7 +295,7 @@ def exact_conditions(conditions):
     return pairs
 
 
-def event_pairs(event, depth=4):
+def event_pairs(event, depth=INDEX_DEPTH):
     """Every (dotted field, encoded value) this event satisfies by equality."""
     pairs = []
 

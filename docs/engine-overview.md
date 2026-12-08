@@ -133,7 +133,7 @@ Seven worked examples live in `policy_examples/live`, each with a scenario file
 that runs without Slack or credentials:
 
 ```sh
-python3 scripts/rehearse_examples.py
+.local/venv/bin/python scripts/rehearse_examples.py
 ```
 
 That is the fastest way to see a policy run end to end, and the right place to

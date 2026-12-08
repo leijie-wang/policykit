@@ -178,6 +178,12 @@ class PruningStaysConservativeTests(TestCase):
             {"data.bot_id": {"exists": False}},
             {"data.channel_id": "C1", "data.text": {"starts_with": "pk "}},
             {"data.n": 1},
+            # At and past the index's depth. event_pairs only walks
+            # INDEX_DEPTH levels, so anything deeper must not be indexed --
+            # candidates() excludes on index rows and an exclusion is final.
+            {"data.a.b.c": "deep"},
+            {"data.a.b.c.d": "deeper"},
+            {"data.a.b.c.d.e": "deepest"},
             {},
         ]
         by_id = {self.subscribe(f): f for f in filters}
@@ -188,6 +194,9 @@ class PruningStaysConservativeTests(TestCase):
             {"channel_id": "C1", "text": "pk ping", "bot_id": "B1"},
             {"channel_id": "C3", "n": 1},
             {"channel_id": "C1", "n": 1.0},
+            {"a": {"b": {"c": "deep"}}},
+            {"a": {"b": {"c": {"d": "deeper"}}}},
+            {"a": {"b": {"c": {"d": {"e": "deepest"}}}}},
             {},
         ]
         for payload, actor in itertools.product(payloads, ["U1", "U2"]):

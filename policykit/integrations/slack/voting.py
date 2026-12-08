@@ -255,9 +255,10 @@ def handle_submission(slack, data, actor_id):
     if vote is None:
         return
     provider = SlackVotingProvider(slack)
+    # An empty mapping is a real submission: every row was cleared, which
+    # withdraws the ballot. Returning early here was what made clearing the
+    # whole form keep the voter's previous scores.
     scores = provider.scores_from(vote, view.get("values") or {})
-    if not scores:
-        return
     source_id = f"vote:{vote.pk}:{actor_id}:{data.get('event_id')}"
     with transaction.atomic():
         Policy.objects.select_for_update().get(pk=vote.policy_id)

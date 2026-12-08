@@ -213,6 +213,43 @@ class VotingFeatureTests(TestCase):
         # results() sums; what the sums MEAN is the policy's decision.
         self.assertEqual(tally(vote), {"parks": 8, "roads": 1, "library": 4})
 
+    def test_a_form_with_every_row_cleared_withdraws_the_ballot(self):
+        """Clearing one score must work, so clearing all of them must too.
+
+        replace=True exists because a form carries the rows the voter cleared,
+        and merging would make a cleared score unclearable. An empty form is
+        not a special case of that -- it is the same instruction applied to
+        every row, and it used to be silently ignored, leaving the voter's
+        previous scores standing after they had removed them all.
+        """
+        from policyengine.features.voting import record_ballot
+
+        run = self.ctx.start_run("Budget")
+        handle = run.open_vote(
+            target="C1",
+            title="Rate each proposal",
+            options=["parks", "roads"],
+            ballot_format="score_each",
+            scale=5,
+        )
+        vote = Vote.objects.get(pk=handle.id)
+        self.assertTrue(record_ballot(vote, "U1", {"parks": 3}, replace=True))
+        self.assertEqual(vote.ballots.count(), 1)
+
+        # The whole form submitted empty: the ballot is gone, not preserved.
+        self.assertTrue(record_ballot(vote, "U1", {}, replace=True))
+        self.assertEqual(vote.ballots.count(), 0)
+        self.assertEqual(tally(vote), {"parks": 0, "roads": 0})
+
+        # Nothing to withdraw is not a change, so it reports no change.
+        self.assertFalse(record_ballot(vote, "U1", {}, replace=True))
+
+        # A button press carrying nothing is still nothing: a single click must
+        # never be able to wipe a ballot it did not replace.
+        self.assertTrue(record_ballot(vote, "U2", {"roads": 2}))
+        self.assertFalse(record_ballot(vote, "U2", {}))
+        self.assertEqual(Ballot.objects.get(vote=vote, voter="U2").value, {"roads": 2})
+
     def test_a_scored_ballot_rejects_values_off_the_scale(self):
         run = self.ctx.start_run("Budget")
         handle = run.open_vote(

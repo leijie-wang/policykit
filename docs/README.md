@@ -25,6 +25,9 @@ Then, by area:
 | [generated-policy-api.md](generated-policy-api.md) | Script manifest and authenticated tested-artifact installation. |
 | [integrations.md](integrations.md) | What an integration owes the engine, and what a feature provider implements. |
 
+[known-issues.md](known-issues.md) lists open problems that are understood but
+not fixed -- read it before building on an area it names.
+
 `policykit/policyengine/README.md` maps that package file by file.
 
 The [Sphinx index](source/index.rst) covers the script policy engine and its

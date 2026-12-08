@@ -130,3 +130,7 @@ Two areas are live work with clear seams:
 
 Adding a platform is a third, well-bounded option: one adapter, plus a
 two-method voting provider if the platform should render polls.
+
+Read [docs/known-issues.md](docs/known-issues.md) first. It lists three
+inherited authentication and authorization flaws that make this unsafe to
+expose to the internet as it stands, plus the engine's known concurrency gap.

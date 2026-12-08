@@ -371,15 +371,18 @@ An immutable `PolicyRevision` pins code/configuration/grants. `EventSubscription
 rows are the only routing table; `script_runtime.registered_handlers(policy)`
 derives the per-event handler summary from them for display, and is not stored.
 
-Migration `0046` drops the retired staged runtime's tables outright --
-`Proposal`, `DataStore`, the four typed vote tables and `PolicyMigrationArchive` --
-along with the `legacy_*` columns that pointed at them. Nothing read those rows,
-and keeping them meant every reader of `models.py` met a dead design first. Back
-up before applying to a connected installation; inspect old scripts and reinstall
-explicitly.
+**There is no upgrade path from the staged engine, deliberately.** Its tables
+(`Proposal`, `DataStore`, the four typed vote tables) and the `legacy_*` columns
+that pointed at them are dropped, and the migration chain that preserved them has
+been squashed to one `0001_initial` per app. The schema files now describe the
+schema as it is, instead of a journey through a design that no longer exists.
+A database created by the old engine cannot be migrated forward: install fresh and
+reinstall the policies with `manage.py install_script_policies`.
 
-Tests use `manage.py test tests webapi coding_agent`; migration coverage creates a
-separate PostgreSQL database. The examples in `policy_examples/live` each ship a
+Tests use `manage.py test tests webapi coding_agent constitution`, and now run on
+SQLite as well as PostgreSQL -- the squash removed the one migration that called a
+PostgreSQL-only function. The `ctx.store` row-locking tests skip on SQLite, which
+allows one writer at a time and so cannot reproduce the race they rule out. The examples in `policy_examples/live` each ship a
 scenario file in `policy_examples/live/scenarios/`; `.local/rehearse-live-tests`
 runs the whole ladder in the sandbox -- no Slack, no credentials -- and prints
 the engine's diagnostics for anything that fails. See [runtime-architecture.md](runtime-architecture.md)

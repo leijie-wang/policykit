@@ -92,8 +92,9 @@ The original database dump and profile/process snapshot are under
 `.local/backups/2026-11-16-script-connection/` with private permissions. To roll
 back, stop this stack, restore the saved `profile.json`, and start the original
 checkout with its unchanged `policykit_slack_local` database. Never point the old
-code at the migrated database. The migration archives staged rules but does not
-invent script replacements for them; see [the migration guide](script-policies.md).
+code at this database, and do not expect to migrate the old one forward: the
+staged engine's tables are gone and its migration chain is squashed. Install
+fresh and reinstall the policies; see [the guide](script-policies.md).
 
 A single live Bedrock generation check succeeded using the configured model and
 actual connected channel IDs. All three runtime scenarios passed without a repair.

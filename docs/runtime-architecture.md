@@ -60,9 +60,10 @@ reviewed Django models; scripts cannot change the schema.
   the code they started with is defensible, but it leaves two versions of one
   policy answering the same channel, and a reader cannot tell which one
   answered them. Current grants can still revoke permissions from an old run.
-- **Conservative migration.** Old proposals remain historical. Existing installs
-  become inactive drafts and pending callbacks are cancelled; migrations never
-  rerun setup, infer run boundaries, or execute platform actions.
+- **No upgrade path from the staged engine.** Its tables are dropped and the
+  migration chain is squashed to one initial per app. Carrying a dead schema
+  forward cost every reader of `models.py` more than it ever saved; a database
+  from the old engine is replaced, not migrated.
 - **Serialized policy state.** A database row lock serializes handlers for one
   policy and protects shared updates. Independent policies can run separately.
   This favors understandable behavior at community scale over maximum throughput.
@@ -110,15 +111,10 @@ instructions, and [coding-agent.md](coding-agent.md) for authoring/testing.
 linked worktree is a detached snapshot kept for reference only; nothing runs
 from it. Develop, review and deploy in the main folder.
 
-Migration `0036_mark_historical_links` and the accompanying logger/webapi migrations
-rename Python attributes to `legacy_*` while preserving the original database
-columns and relationships. Old proposals, all four ballot types and stored values
-remain available for archive inspection. The runtime no longer imports those
-models or offers their execution helpers. Historical names remain in old migrations.
+Each app carries a single `0001_initial`. The 84 files that preceded them
+described the staged engine and the retreat from it, and nothing in the running
+system depended on that history; one of them also called a PostgreSQL-only
+function, which is why the suite could not run on SQLite before.
 
-Validation: all 131 backend tests passed, including migration fixtures preserving
-old proposals, all four ballot types, stored values and historical links. All 20
-browser checks passed after correcting one test fixture reference. The frontend
-build, migration consistency check and isolated Docker smoke flows also passed.
-The refreshed review demo is available at `http://localhost:5176`; the existing
-Slack-connected processes and database remain on the preserved snapshot.
+Validation: 201 backend tests and 21 rehearsal scenarios pass on both PostgreSQL
+and SQLite, with the `ctx.store` row-locking tests skipped on the latter.

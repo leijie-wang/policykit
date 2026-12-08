@@ -21,14 +21,7 @@ and remain in use by script execution and manifest generation.
 
 ## Historical migration
 
-`policyengine.0029_remove_pika_authoring` removes the five authoring models and
-their relationships. It deletes saved Pika authoring configurations. Recovering
-those configurations requires a database backup; reversing the schema migration
-cannot recover their data. Subsequent script-policy migrations preserve the old
-compiled policy source in a non-executable archive before dropping stage columns.
-Historical migration files remain so fresh installs and upgrades follow the same
-migration chain.
-
-`tests.test_policy_migration` tests the combined forward upgrade in a disposable
-PostgreSQL database, including saved Pika components, compiled policies, script
-state, authoring drafts and coding-agent history.
+The migrations that removed the Pika models, and the ones that archived staged
+policy source before dropping its columns, have been squashed away along with the
+rest of the chain. The authoring models are simply absent from `0001_initial`,
+and there is no forward path from a database that still has them.

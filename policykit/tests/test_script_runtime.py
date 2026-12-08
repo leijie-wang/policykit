@@ -7,7 +7,7 @@ import types
 from unittest import mock
 
 from django.db import connection
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
 from django.utils import timezone
 
 import tests.utils as TestUtils
@@ -504,11 +504,17 @@ class DeploymentContextTests(ScriptRuntimeTestCase):
         self.assertEqual(body["member_count"], 30)
 
 
+@skipUnlessDBFeature("has_select_for_update")
 class PolicyStoreConcurrencyTests(TransactionTestCase):
     """
     Concurrency is the reason ctx.store is one row per key rather than one JSON
     blob per policy: a blob store read-modify-writes the whole thing, so two
     writers racing on different keys lose one of the two writes.
+
+    These need a backend with row locking and concurrent writers, so they are
+    skipped on SQLite -- which permits one writer at a time and so cannot
+    reproduce the race these tests exist to rule out. Run the suite against
+    PostgreSQL before trusting a change to ctx.store.
     """
 
     def setUp(self):

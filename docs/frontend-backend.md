@@ -232,7 +232,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The backend suite covers migration data preservation, JSON policy detail,
+The backend suite covers JSON policy detail,
 community access boundaries, CSRF, role changes, local execution and agent-result
 persistence. Browser tests exercise login/navigation, replay, removal/recovery,
 both real scenario examples, failing scenarios and history across reloads. They

@@ -191,3 +191,29 @@ For manual live authoring tests, put the Bedrock API key in ignored
 `python3 scripts/dev.py restart-authoring`. Opening policies or loading examples
 makes no model calls. Chat, field resolution, and Generate Policy Bot are triggered
 by user interaction; generation submits one coding-agent run at a time.
+
+## Resetting the database
+
+There is no migration path from a database created before the migration squash,
+nor from any database the retired staged engine created. Resetting is the normal
+answer to a failed `migrate`, not a last resort, so it is one command:
+
+```sh
+.local/script-policy-dev reset --yes
+.local/script-policy-dev up
+```
+
+It dumps the old database to `.local/backups/<timestamp>-pre-reset/` before
+dropping it, stops the services first (a worker holding a connection makes
+`dropdb` fail), recreates the database and migrates it. Without `--yes` it
+prints what would be lost and exits.
+
+Afterwards the stack is connected to nothing: open the ngrok URL, use **Connect a
+community**, authorize Slack, sign in, and reinstall the ladder with
+`.local/install-live-tests`. Revision ids restart at 1.
+
+The dumps are a record, not a rollback -- the current code cannot read a schema
+older than the squash. Keep the commit that could if that matters.
+
+`up` now refuses to start when the models have changes with no migration, rather
+than letting the mismatch surface later as a query error.

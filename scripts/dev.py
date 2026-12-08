@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Own an isolated local stack: python scripts/dev.py setup|up|down|status."""
+"""Own an isolated local stack: python scripts/dev.py setup|up|down|status|reset."""
 import argparse
 import getpass
 import json
@@ -57,6 +57,13 @@ def slack_configuration():
                 parts = shlex.split(value, comments=True)
                 values[key] = parts[0] if parts else ""
     return values
+
+
+# Homebrew's PostgreSQL on macOS aborts with "postmaster became multithreaded
+# during startup" unless the locale is C. Only .local/install-live-tests used to
+# export it, so `dev.py up` worked from that script's environment and failed
+# from a plain shell -- a difference nobody could see from the error.
+PG_ENVIRONMENT = {**os.environ, "LC_ALL": "C"}
 
 
 def pg_binary(name):
@@ -117,19 +124,27 @@ def command(args, **kwargs):
     return subprocess.run([str(arg) for arg in args], check=True, **kwargs)
 
 
+def psql(*arguments, database="postgres"):
+    """One line of SQL against the local cluster, returned as text."""
+    return subprocess.check_output(
+        [pg_binary("psql"), "-h", "127.0.0.1", "-p", "55440", "-d", database, "-Atc", *arguments],
+        text=True, env=PG_ENVIRONMENT,
+    ).strip()
+
+
 def database_start():
     data = LOCAL / "postgres"
     if not (data / "PG_VERSION").exists():
-        command([pg_binary("initdb"), "-D", data, "-A", "trust", "--no-locale", "--encoding=UTF8"], stdout=subprocess.DEVNULL)
+        command([pg_binary("initdb"), "-D", data, "-A", "trust", "--no-locale", "--encoding=UTF8"],
+                stdout=subprocess.DEVNULL, env=PG_ENVIRONMENT)
     status = subprocess.run([pg_binary("pg_ctl"), "-D", str(data), "status"], capture_output=True)
     if status.returncode:
         command([pg_binary("pg_ctl"), "-D", data, "-l", LOCAL / "postgres.log", "-o",
-                 f"-p 55440 -h 127.0.0.1 -k {LOCAL}", "start"])
+                 f"-p 55440 -h 127.0.0.1 -k {LOCAL}", "start"], env=PG_ENVIRONMENT)
     database = database_name()
-    exists = subprocess.check_output([pg_binary("psql"), "-h", "127.0.0.1", "-p", "55440", "-d", "postgres", "-Atc",
-                                      f"SELECT 1 FROM pg_database WHERE datname='{database}'"], text=True).strip()
-    if not exists:
-        command([pg_binary("createdb"), "-h", "127.0.0.1", "-p", "55440", "--template=template0", "--encoding=UTF8", database])
+    if not psql(f"SELECT 1 FROM pg_database WHERE datname='{database}'"):
+        command([pg_binary("createdb"), "-h", "127.0.0.1", "-p", "55440",
+                 "--template=template0", "--encoding=UTF8", database], env=PG_ENVIRONMENT)
 
 
 def setup():
@@ -250,6 +265,7 @@ def wait_for_tunnel(public_url):
 def up():
     if not PYTHON.exists():
         raise SystemExit("Run python3 scripts/dev.py setup first.")
+    check_migration_state()
     database_start()
     manage("migrate", "--noinput")
     manage("collectstatic", "--noinput", "--verbosity", "0")
@@ -323,6 +339,59 @@ def restart_authoring():
     print("Authoring services restarted. Governance workers and the tunnel were left running.")
 
 
+def reset(confirm=False):
+    """Replace this profile's database with a fresh one, backing up the old one first.
+
+    There is no migration path from a database created by the retired staged
+    engine, and squashed migrations mean there is no path from any database
+    older than the squash either. Resetting is therefore the normal answer to
+    "migrate failed", not a last resort -- so it is one command, it always
+    takes a dump first, and it says what will be lost before it does anything.
+    """
+    database = database_name()
+    if not confirm:
+        raise SystemExit(
+            f"This deletes the {database} database: policies, revisions, runs, votes and\n"
+            f"the platform connection (you will re-authorize the Slack app).\n"
+            f"A dump is written to {LOCAL}/backups first. Re-run with --yes to proceed."
+        )
+    database_start()  # a dump needs the cluster up, even if the database is empty
+    stamp = time.strftime("%Y-%m-%d-%H%M%S")
+    backup = LOCAL / "backups" / f"{stamp}-pre-reset"
+    backup.mkdir(parents=True, exist_ok=True)
+    dump = backup / f"{database}.dump"
+    command([pg_binary("pg_dump"), "-h", "127.0.0.1", "-p", "55440", "-d", database, "-Fc", "-f", dump],
+            env=PG_ENVIRONMENT)
+    dump.chmod(0o600)
+    print(f"Backed up {database} to {dump}")
+
+    stop_services()  # dropdb fails while a worker holds a connection
+    command([pg_binary("dropdb"), "-h", "127.0.0.1", "-p", "55440", database], env=PG_ENVIRONMENT)
+    database_start()  # recreates it empty
+    manage("migrate", "--noinput")
+    print(f"{database} recreated from 0001_initial. Run `up` to start the stack.")
+
+
+def check_migration_state():
+    """Refuse to start on a schema that does not match the models.
+
+    Two different failures, one check. A teammate who edits a model and forgets
+    makemigrations gets told now, rather than by a confusing IntegrityError an
+    hour later. A database older than the migration squash cannot be migrated
+    forward at all, and the honest answer is `reset`, so say so by name.
+    """
+    unmigrated = subprocess.run(
+        [str(PYTHON), "manage.py", "makemigrations", "--check", "--dry-run"],
+        cwd=ROOT / "policykit", env=environment(), capture_output=True, text=True,
+    )
+    if unmigrated.returncode:
+        raise SystemExit(
+            "Models have changes with no migration:\n"
+            + unmigrated.stdout.strip()
+            + "\n\nRun `python3 policykit/manage.py makemigrations` and commit the result."
+        )
+
+
 def down():
     stop_services()
     if (LOCAL / "postgres/postmaster.pid").exists():
@@ -331,7 +400,8 @@ def down():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["setup", "up", "down", "status", "seed", "restart", "restart-authoring"])
+    parser.add_argument("action", choices=["setup", "up", "down", "status", "seed", "reset", "restart", "restart-authoring"])
+    parser.add_argument("--yes", action="store_true", help="confirm a destructive action (reset)")
     parser.add_argument("--profile", choices=["demo", "slack"], help="Remember which isolated local environment to start")
     args = parser.parse_args()
     if args.profile:
@@ -350,6 +420,7 @@ if __name__ == "__main__":
         stop_services()
         up()
     elif args.action == "seed": manage("seed_local_demo")
+    elif args.action == "reset": reset(confirm=args.yes)
     else:
         stale = stale_services()
         for name, entry in load_state().items():

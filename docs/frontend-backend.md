@@ -265,8 +265,13 @@ duplicate `Dockerfile.local` is removed. `frontend/Dockerfile` builds with npm i
 Node stage; its runtime image contains only Nginx and `dist`, without Node or
 `node_modules`.
 
-The web service waits for healthy PostgreSQL and Redis, applies migrations,
-collects admin assets into `/var/lib/policykit/static`, and seeds the demo data.
+The web service waits for healthy PostgreSQL and Redis, checks that the schema
+matches the models, applies migrations, collects admin assets into
+`/var/lib/policykit/static`, and seeds the demo data. Both schema failures stop
+the container with the command that fixes them: unmigrated model changes ask for
+`makemigrations`, and a database too old to migrate forward -- anything predating
+the migration squash -- asks for `docker compose down -v && docker compose up -d`,
+which is safe here because the playground's data is seeded on start.
 Workers and the frontend wait for the web service. Only the frontend publishes a
 host port; Django, PostgreSQL, and Redis remain on the Compose network. Nginx
 forwards API, admin/static, legacy, and integration routes to Django while serving

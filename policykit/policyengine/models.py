@@ -576,11 +576,6 @@ class ConstitutionPolicyManager(models.Manager):
     def get_queryset(self):
         return super().get_queryset().filter(kind=Policy.CONSTITUTION)
 
-class ActionType(models.Model):
-    """The action_type of a BaseAction"""
-
-    codename = models.CharField(max_length=30, unique=True)
-
 class Policy(models.Model):
     """A community policy implemented by one event-driven Python script."""
 
@@ -596,9 +591,6 @@ class Policy(models.Model):
 
     community = models.ForeignKey(Community, models.CASCADE, null=True)
     """The community which the policy belongs to."""
-
-    action_types = models.ManyToManyField(ActionType, related_name='policy_set')
-    """The action types that this policy applies to."""
 
     name = models.CharField(max_length=100)
     """The name of the policy."""
@@ -616,21 +608,49 @@ class Policy(models.Model):
     """Python script defining setup(ctx) and any event/schedule handlers it registers."""
 
     initialized = models.BooleanField(default=False)
-    """True once setup(ctx) has been run for this install. setup() runs exactly
-    once -- running it again must be a no-op, not a re-registration that would
-    double-fire handlers. See script_runtime.install_script_policy()."""
+    """True once this policy has been installed at least once.
+
+    Its only job is to make install_script_policy() idempotent: called again
+    without force=True it returns early instead of running setup() twice.
+    setup() is where listeners get registered, so running it twice would
+    double every handler and answer each message twice."""
 
     handler_registry = models.JSONField(default=dict, blank=True)
-    """{event_type: [handler function name, ...]} recorded by ctx.on() during
-    the single setup() run. Persisted rather than rebuilt by re-running
-    setup() on each event, so setup()'s own side effects (API calls, store
-    writes) happen once at install and not on every incoming action."""
+    """{event_type: [handler name, ...]}, written once at install.
 
+    A SUMMARY FOR PEOPLE, not a routing table. Nothing in the delivery path
+    reads it; events reach handlers through EventSubscription rows, which hold
+    the filters this does not. It exists so the UI can answer "what does this
+    policy listen to" without parsing the script, and so an install can report
+    what it registered. If it ever disagrees with the subscription rows, the
+    rows are right."""
 
     configuration = models.JSONField(default=dict, blank=True)
+    """Per-install settings the script reads as ctx.config, e.g.
+    {"channel": "C04...", "threshold": 2}.
+
+    The point is that the same script can govern two channels with two
+    different thresholds, so an example policy is committed with no site
+    details baked into it. Snapshotted into the revision at install, so
+    editing this draft does not change what a running process reads."""
+
     from policyengine.runtime_models import default_capabilities
     capabilities = models.JSONField(default=default_capabilities)
+    """Operations this policy is allowed to perform, checked on every call.
+
+    Two different jobs. The defaults (own state, listeners, timers, messages,
+    voting) are a blast radius: a policy can never touch another policy's
+    state or runs, whatever is listed here. The non-defaults are a review
+    surface -- "action:slack_post_message" or "governance.decide" appear only
+    if the script actually calls for them, so a human reviewing a generated
+    policy reads a short list of powers instead of reading the script.
+    capabilities.requested_capabilities() derives the list from the AST before
+    installation; runtime_context._require() enforces it afterwards."""
+
     active_revision = models.ForeignKey("PolicyRevision", models.SET_NULL, null=True, blank=True, related_name="+")
+    """The published revision currently governing. script_code above is a
+    DRAFT -- editable through the API at any time -- and is never executed.
+    This is the frozen copy that is."""
 
     # Managers
     objects = models.Manager()

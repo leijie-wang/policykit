@@ -185,7 +185,6 @@ assert new.handler_registry == {}
 assert PolicyMigrationArchive.objects.get(
     source_model="pre_run_policy", source_pk=new.pk
 ).data["handler_registry"] == {"message_posted": ["message"]}
-assert list(new.action_types.values_list("codename", flat=True)) == ["slackpostmessage"]
 assert StateEntry.objects.get(pk=store.pk).policy_id == script.pk
 assert StateEntry.objects.get(pk=store.pk).value == 7
 assert ScheduledCallback.objects.get(pk=callback.pk).policy_id == script.pk

@@ -12,7 +12,6 @@ from policyengine.models import (
     CommunityUser,
     GovernableAction,
     Policy,
-    ActionType,
     PolicyActionKind,
 )
 
@@ -297,7 +296,6 @@ class PolicyEditorAction(ConstitutionAction):
     """A governed change to a policy's complete script."""
     name = models.CharField(max_length=100)
     description = models.TextField(null=True, blank=True)
-    action_types = models.ManyToManyField(ActionType)
     script_code = models.TextField(blank=True, default='')
 
     class Meta:
@@ -318,7 +316,6 @@ class PolicyEditorAction(ConstitutionAction):
             policy.initialized = False
             policy.handler_registry = {}
             policy.save()
-            policy.action_types.set(self.action_types.all())
             install_script_policy(policy)
 
 

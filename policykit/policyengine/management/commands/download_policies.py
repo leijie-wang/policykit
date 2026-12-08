@@ -29,7 +29,6 @@ class Command(BaseCommand):
                 "description": policy.description,
                 "kind": policy.kind,
                 "script_code": policy.script_code,
-                "action_types": list(policy.action_types.values_list('codename', flat=True)),
             }
             jsonString = json.dumps(data, indent=4)
             jsonFile = open(f"{dirname}/{filename}.json", "w")

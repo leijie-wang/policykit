@@ -24,16 +24,6 @@ def role_users_string(value):
     return comma_separated(display_names, num)
 
 
-@register.filter(name="action_types")
-def action_types(value):
-    """List action types on policy"""
-    if not value.action_types.exists():
-        return None
-    num = value.action_types.count()
-    display_names = value.action_types.all()[0:3].values_list("codename", flat=True)
-    return comma_separated(display_names, num)
-
-
 @register.filter(name="variables")
 def variables(value):
     """List variables on policy"""

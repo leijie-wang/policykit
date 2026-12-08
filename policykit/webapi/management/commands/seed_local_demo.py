@@ -3,7 +3,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from integrations.slack.models import SlackCommunity, SlackUser
-from policyengine.models import ActionType, CommunityDoc, CommunityRole, Policy
+from policyengine.models import CommunityDoc, CommunityRole, Policy
 from policyengine.script_runtime import install_script_policy
 from webapi.demo import LocalDemoAdapter, SAMPLE_POLICIES, TEAM_ID, USERNAME, replay_event, require_demo
 
@@ -60,8 +60,6 @@ class Command(BaseCommand):
                 policy.is_active = True
                 policy.save()
                 install_script_policy(policy, platform=LocalDemoAdapter())
-                action_type, _ = ActionType.objects.get_or_create(codename="webhooktriggeraction")
-                policy.action_types.add(action_type)
             if created:
                 message = "spam promotion" if sample["name"] == "Message review" else "report: an example issue"
                 replay_event(user, policy, message)

@@ -10,7 +10,7 @@ remains under `source/`, with its build assets beside it.
 | [runtime-architecture.md](runtime-architecture.md) | Architecture, boundaries, migration decisions and limits. |
 | [script-policies.md](script-policies.md) | Single-script policy model, event runtime, migration and validation. |
 | [frontend-backend.md](frontend-backend.md) | Architecture, local startup, Docker, samples, and service boundaries. |
-| [slack-local.md](slack-local.md) | Local Slack connection and ngrok setup. |
+| [slack-local.md](slack-local.md) | Deploying against a real Slack workspace, start to finish. |
 | [frontend.md](frontend.md) | Frontend development, shared components, and asset ownership. |
 | [policy-authoring-frontend.md](policy-authoring-frontend.md) | Kevin's original authoring UI, provenance, persistence, and React integration. |
 | [policy-authoring-backend.md](policy-authoring-backend.md) | Authenticated authoring APIs and backend model configuration. |

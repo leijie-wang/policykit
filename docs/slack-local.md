@@ -1,9 +1,61 @@
-# Try Slack login locally
+# Run PolicyKit against a real Slack workspace
 
 The `slack` launcher profile serves the React build and Django backend through
 one ngrok HTTPS origin. It enables real Slack OAuth, disables demo login, and
-uses `policykit_slack_local`, a separate database in the local PostgreSQL cluster.
-The original `policykit_local` demo database is preserved.
+uses `policykit_slack_scripts`, a separate database in the local PostgreSQL
+cluster. The `policykit_local` demo database is untouched by it.
+
+## Deploy from scratch
+
+Everything below is one sequence, in order. Steps 3 and 5 are the only ones that
+need a browser.
+
+```sh
+# 1. Dependencies, the PostgreSQL cluster, and the virtualenv. Once per machine.
+python3 scripts/dev.py setup --profile slack
+
+# 2. Start everything: Django, Celery worker and beat, Redis, the frontend
+#    build, and the ngrok tunnel. Prints the public URL when it is ready.
+python3 scripts/dev.py up --profile slack
+```
+
+3. Open the printed URL. Choose **Connect a community**, then **Connect with
+   Slack**, and authorize as a workspace administrator. Complete the starter-kit
+   selection. Then choose **Sign in with Slack**. (If ngrok shows a landing
+   page, choose **Visit Site**.)
+
+```sh
+# 4. Install the seven worked examples into the connected workspace.
+#    Pass a channel id to use something other than the default.
+.local/install-live-tests
+
+# Confirm what is listening, with each policy's configuration:
+.local/check-live-tests
+```
+
+5. In Slack, type `pk ping` in that channel. The reply confirms the whole path:
+   Slack event -> ngrok -> Django -> subscription match -> policy script ->
+   Slack API.
+
+Before step 1, keep `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`,
+`SLACK_SIGNING_SECRET`, `SLACK_APP_ID`, `NGROK_AUTHTOKEN` and `DOMAIN` in the
+git-ignored `.env` at the repository root. The Slack app needs three URLs
+pointing at your ngrok origin: the OAuth redirect at `/auth/slack/callback`, and
+both Event Subscriptions and Interactivity at `/api/hooks/slack`.
+
+Day to day:
+
+```sh
+python3 scripts/dev.py status            # what is running
+python3 scripts/dev.py restart           # after changing engine code
+python3 scripts/dev.py down              # stop services and PostgreSQL
+python3 scripts/dev.py reset --yes       # replace the database (see below)
+```
+
+**Restart before reinstalling policies.** A worker still holding the previous
+engine code in memory matches events with the previous filter vocabulary, which
+is how one `pk vote` once got answered by eight policies. `install-live-tests`
+refuses to run against stale services for this reason.
 
 ## Current test setup
 
